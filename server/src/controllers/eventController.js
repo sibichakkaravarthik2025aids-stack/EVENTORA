@@ -1,4 +1,5 @@
 import Event from '../models/Event.js';
+import mongoose from 'mongoose';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { createNotification } from '../services/notifications.js';
@@ -6,25 +7,31 @@ import { writeAuditLog } from '../services/audit.js';
 import Booking from '../models/Booking.js';
 import User from '../models/User.js';
 import { sendEmail } from '../services/email.js';
+import { optionalDateFromQuery, paginationFromQuery } from '../utils/validation.js';
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 export const listEvents = asyncHandler(async (req, res) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const limit = Math.min(Math.max(Number(req.query.limit) || 12, 1), 50);
+  const { page, limit } = paginationFromQuery(req.query, { defaultLimit: 12, maxLimit: 50 });
   const filter = { status: 'published', startAt: { $gte: new Date() } };
 
   if (req.query.search) filter.$text = { $search: req.query.search };
   if (req.query.category) filter.category = req.query.category;
-  if (req.query.city) filter.city = new RegExp(`^${req.query.city}$`, 'i');
+  if (req.query.city) filter.city = new RegExp(`^${escapeRegex(req.query.city)}$`, 'i');
   if (req.query.date) {
-    const day = new Date(req.query.date);
-    if (!Number.isNaN(day.getTime())) {
-      const nextDay = new Date(day);
-      nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-      filter.startAt = { $gte: day, $lt: nextDay };
-    }
+    const day = optionalDateFromQuery(req.query.date, 'date');
+    const nextDay = new Date(day);
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+    filter.startAt = { $gte: day, $lt: nextDay };
   }
   if (req.query.maxPrice) {
-    filter['ticketTiers.price'] = { $lte: Number(req.query.maxPrice) };
+    const maxPrice = Number(req.query.maxPrice);
+    if (!/^\d+(?:\.\d{1,2})?$/.test(req.query.maxPrice) || !Number.isFinite(maxPrice) || maxPrice < 0) {
+      throw new AppError('Invalid maxPrice', 400);
+    }
+    filter['ticketTiers.price'] = { $lte: maxPrice };
   }
 
   const [events, total] = await Promise.all([
@@ -40,6 +47,7 @@ export const listEvents = asyncHandler(async (req, res) => {
 });
 
 export const getEvent = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new AppError('Invalid event', 400);
   const event = await Event.findOne({ _id: req.params.id, status: 'published' })
     .populate('organizer', 'name');
   if (!event) throw new AppError('Event not found', 404);
@@ -73,6 +81,7 @@ export const createEvent = asyncHandler(async (req, res) => {
 });
 
 export const updateEvent = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new AppError('Invalid event', 400);
   const event = await Event.findOne({ _id: req.params.id, organizer: req.user.id });
   if (!event) throw new AppError('Event not found', 404);
 
@@ -90,10 +99,27 @@ export const updateEvent = asyncHandler(async (req, res) => {
     metadata: { status: event.status },
     request: req,
   });
+  const attendeeIds = await Booking.find({ event: event.id }).distinct('attendee');
+  await Promise.all(attendeeIds.map((attendeeId) => createNotification({
+    recipient: attendeeId,
+    type: 'event_updated',
+    title: 'Event details updated',
+    message: `${event.title} has new details. Review your ticket information.`,
+    link: `/events/${event.id}`,
+    dedupeKey: `event-update-notification:${event.id}:${event.updatedAt.toISOString()}`,
+  })));
+  const attendees = await User.find({ _id: { $in: attendeeIds } }).select('email');
+  await Promise.all(attendees.map((attendee) => sendEmail({
+    to: attendee.email,
+    template: 'event_update',
+    data: { eventTitle: event.title },
+    dedupeKey: `event-update-email:${event.id}:${event.updatedAt.toISOString()}`,
+  })));
   res.json({ event });
 });
 
 export const deleteEvent = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new AppError('Invalid event', 400);
   const event = await Event.findOne({ _id: req.params.id, organizer: req.user.id });
   if (!event) throw new AppError('Event not found', 404);
   if (event.status === 'published') throw new AppError('Published events must be suspended before deletion', 409);
@@ -120,10 +146,11 @@ export const allEvents = asyncHandler(async (_req, res) => {
 });
 
 export const reviewEvent = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new AppError('Invalid event', 400);
   const event = await Event.findById(req.params.id);
   if (!event) throw new AppError('Event not found', 404);
-  if (req.body.status === 'rejected' && !req.body.reason) {
-    throw new AppError('A rejection reason is required', 400);
+  if (['rejected', 'cancelled'].includes(req.body.status) && !req.body.reason) {
+    throw new AppError('A reason is required', 400);
   }
   event.status = req.body.status;
   event.rejectionReason = req.body.status === 'rejected' ? req.body.reason : undefined;
@@ -158,6 +185,24 @@ export const reviewEvent = asyncHandler(async (req, res) => {
       },
       dedupeKey: `event-review-email:${event.id}:${req.body.status}`,
     });
+  }
+  if (req.body.status === 'cancelled') {
+    const attendeeIds = await Booking.find({ event: event.id }).distinct('attendee');
+    await Promise.all(attendeeIds.map((attendeeId) => createNotification({
+      recipient: attendeeId,
+      type: 'event_cancelled',
+      title: 'Event cancelled',
+      message: `${event.title} has been cancelled. ${req.body.reason || ''}`.trim(),
+      link: '/tickets',
+      dedupeKey: `event-cancelled:${event.id}`,
+    })));
+    const attendees = await User.find({ _id: { $in: attendeeIds } }).select('email');
+    await Promise.all(attendees.map((attendee) => sendEmail({
+      to: attendee.email,
+      template: 'event_cancellation',
+      data: { eventTitle: event.title, reason: req.body.reason || '' },
+      dedupeKey: `event-cancellation-email:${event.id}`,
+    })));
   }
   res.json({ event });
 });

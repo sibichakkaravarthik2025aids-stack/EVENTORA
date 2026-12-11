@@ -27,6 +27,7 @@ export function uploadImage(buffer, folder) {
 }
 
 export async function deleteImage(publicId) {
-  if (!publicId || !configureCloudinary()) return;
+  if (!publicId) return;
+  if (!configureCloudinary()) throw new Error('Cloudinary is not configured');
   await cloudinary.uploader.destroy(publicId, { resource_type: 'image', invalidate: true });
 }

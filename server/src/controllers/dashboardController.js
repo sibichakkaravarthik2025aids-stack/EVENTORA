@@ -1,3 +1,4 @@
+import mongoose from 'mongoose';
 import Booking from '../models/Booking.js';
 import Event from '../models/Event.js';
 import User from '../models/User.js';
@@ -7,6 +8,7 @@ import { writeAuditLog } from '../services/audit.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { verifyTicketPayload } from '../services/tickets.js';
+import { paginationFromQuery } from '../utils/validation.js';
 
 export const organizerDashboard = asyncHandler(async (req, res) => {
   const events = await Event.find({ organizer: req.user.id });
@@ -49,7 +51,7 @@ export const checkInTicket = asyncHandler(async (req, res) => {
   const checkedIn = await Booking.findOneAndUpdate(
     { _id: booking._id, status: 'confirmed', checkedInAt: { $exists: false } },
     { checkedInAt: new Date() },
-    { new: true },
+    { returnDocument: 'after' },
   ).populate('event', 'title organizer');
   if (!checkedIn) throw new AppError('Ticket has already been checked in', 409);
   await writeAuditLog({
@@ -74,7 +76,7 @@ export const checkInTicketByCode = asyncHandler(async (req, res) => {
   const checkedIn = await Booking.findOneAndUpdate(
     { _id: booking._id, status: 'confirmed', checkedInAt: { $exists: false } },
     { checkedInAt: new Date() },
-    { new: true },
+    { returnDocument: 'after' },
   ).populate('event', 'title organizer');
   if (!checkedIn) throw new AppError('Ticket has already been checked in', 409);
   await writeAuditLog({
@@ -134,6 +136,15 @@ export const updateUserStatus = asyncHandler(async (req, res) => {
   }
   user.isActive = req.body.isActive;
   await user.save();
+  await writeAuditLog({
+    actor: req.user.id,
+    actorRole: req.user.role,
+    action: 'user.status_changed',
+    targetResource: 'user',
+    resourceId: user.id,
+    metadata: { isActive: user.isActive },
+    request: req,
+  });
   res.json({ user });
 });
 
@@ -142,27 +153,20 @@ async function authorizedEventIds(req) {
   return Event.find({ organizer: req.user.id }).distinct('_id');
 }
 
-function csvCell(value) {
-  const text = String(value ?? '');
-  return `"${text.replaceAll('"', '""')}"`;
-}
-
-function escapeRegex(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
-export const organizerAttendees = asyncHandler(async (req, res) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const limit = Math.min(Math.max(Number(req.query.limit) || 25, 1), 100);
+async function attendeeFilter(req) {
   const eventIds = await authorizedEventIds(req);
   const filter = { event: { $in: eventIds } };
   if (req.query.eventId) {
-    if (!eventIds.some((eventId) => eventId.toString() === req.query.eventId)) {
+    if (!mongoose.isValidObjectId(req.query.eventId) || !eventIds.some((eventId) => eventId.toString() === req.query.eventId)) {
       throw new AppError('Event not found', 404);
     }
     filter.event = req.query.eventId;
   }
-  if (req.query.status) filter.status = req.query.status;
+  if (req.query.status) {
+    const allowedStatuses = ['pending', 'payment_pending', 'confirmed', 'cancelled', 'expired', 'refund_pending', 'refunded', 'failed'];
+    if (!allowedStatuses.includes(req.query.status)) throw new AppError('Invalid booking status', 400);
+    filter.status = req.query.status;
+  }
   if (req.query.ticketType) filter['ticketTier.name'] = req.query.ticketType;
   if (req.query.search) {
     const users = await User.find({
@@ -173,27 +177,56 @@ export const organizerAttendees = asyncHandler(async (req, res) => {
     }).distinct('_id');
     filter.attendee = { $in: users };
   }
+  return filter;
+}
+
+export function csvCell(value) {
+  let text = String(value ?? '');
+  if (/^[\t\r\n ]*[=+\-@]/.test(text)) {
+    text = `'${text}`;
+  }
+  return `"${text.replaceAll('"', '""')}"`;
+}
+
+function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export const organizerAttendees = asyncHandler(async (req, res) => {
+  const { page, limit } = paginationFromQuery(req.query, { defaultLimit: 25, maxLimit: 100 });
+  const filter = await attendeeFilter(req);
+  const sort = {
+    oldest: { createdAt: 1 },
+    name: { 'attendee.name': 1 },
+    event: { 'event.title': 1 },
+  }[req.query.sort] || { createdAt: -1 };
+  const aggregateSort = req.query.sort === 'name' || req.query.sort === 'event';
   const [bookings, total] = await Promise.all([
-    Booking.find(filter)
-      .populate('attendee', 'name email')
-      .populate('event', 'title startAt venue')
-      .sort({ createdAt: -1 })
-      .skip((page - 1) * limit)
-      .limit(limit),
+    aggregateSort
+      ? Booking.aggregate([
+        { $match: filter },
+        { $lookup: { from: 'users', localField: 'attendee', foreignField: '_id', as: 'attendee' } },
+        { $unwind: '$attendee' },
+        { $lookup: { from: 'events', localField: 'event', foreignField: '_id', as: 'event' } },
+        { $unwind: '$event' },
+        { $sort: sort },
+        { $skip: (page - 1) * limit },
+        { $limit: limit },
+        { $project: { 'attendee.password': 0 } },
+      ])
+      : Booking.find(filter)
+        .populate('attendee', 'name email')
+        .populate('event', 'title startAt venue')
+        .sort(sort)
+        .skip((page - 1) * limit)
+        .limit(limit),
     Booking.countDocuments(filter),
   ]);
   res.json({ bookings, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
 });
 
 export const exportAttendeesCsv = asyncHandler(async (req, res) => {
-  const eventIds = await authorizedEventIds(req);
-  const filter = { event: { $in: eventIds } };
-  if (req.query.eventId) {
-    if (!eventIds.some((eventId) => eventId.toString() === req.query.eventId)) {
-      throw new AppError('Event not found', 404);
-    }
-    filter.event = req.query.eventId;
-  }
+  const filter = await attendeeFilter(req);
   const bookings = await Booking.find(filter)
     .populate('attendee', 'name email')
     .populate('event', 'title')
@@ -218,12 +251,14 @@ export const exportAttendeesCsv = asyncHandler(async (req, res) => {
 });
 
 export const exportEventReport = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.eventId)) throw new AppError('Invalid event', 400);
   const event = await Event.findById(req.params.eventId);
   if (!event || (req.user.role !== 'admin' && event.organizer.toString() !== req.user.id)) {
     throw new AppError('Event report not found', 404);
   }
   const bookings = await Booking.find({ event: event._id });
-  const confirmed = bookings.filter((booking) => booking.status === 'confirmed' || booking.status === 'refunded');
+  const confirmed = bookings.filter((booking) => booking.status === 'confirmed');
+  const refunded = bookings.filter((booking) => booking.status === 'refunded');
   const revenue = confirmed.reduce((total, booking) => total + booking.amount, 0);
   const attendance = bookings.reduce((total, booking) => total + (booking.checkedInAt ? booking.quantity : 0), 0);
   const categories = event.ticketTiers.map((tier) => ({
@@ -243,6 +278,7 @@ export const exportEventReport = asyncHandler(async (req, res) => {
     .text(`Venue: ${event.venue}, ${event.city}`)
     .text(`Bookings: ${bookings.length}`)
     .text(`Confirmed tickets: ${confirmed.reduce((sum, booking) => sum + booking.quantity, 0)}`)
+    .text(`Refunded tickets: ${refunded.reduce((sum, booking) => sum + booking.quantity, 0)}`)
     .text(`Attendance: ${attendance}`)
     .text(`Revenue: INR ${revenue.toLocaleString('en-IN')}`);
   document.moveDown().fontSize(14).text('Ticket categories');

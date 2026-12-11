@@ -1,4 +1,4 @@
-import { CalendarDays, MapPin, Minus, Plus, Ticket } from 'lucide-react';
+import { CalendarDays, Heart, MapPin, Minus, Plus, Ticket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import api from '../api';
@@ -14,13 +14,36 @@ export default function EventDetail() {
   const [quantity, setQuantity] = useState(1);
   const [error, setError] = useState('');
   const [booking, setBooking] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [savingWishlist, setSavingWishlist] = useState(false);
 
   useEffect(() => {
     api.get(`/events/${id}`).then(({ data }) => {
       setEvent(data.event);
       setTierId(data.event.ticketTiers[0]?._id || '');
     }).catch((err) => setError(err.message));
-  }, [id]);
+    if (user) {
+      api.get(`/wishlist/${id}/status`)
+        .then(({ data }) => setSaved(data.saved))
+        .catch(() => {});
+    }
+  }, [id, user]);
+
+  const toggleWishlist = async () => {
+    if (!user) return navigate('/login', { state: { from: { pathname: `/events/${id}` } } });
+    const previous = saved;
+    setSaved(!previous);
+    setSavingWishlist(true);
+    try {
+      if (previous) await api.delete(`/wishlist/${id}`);
+      else await api.post(`/wishlist/${id}`);
+    } catch (err) {
+      setSaved(previous);
+      setError(err.message);
+    } finally {
+      setSavingWishlist(false);
+    }
+  };
 
   const reserve = async () => {
     if (!user) return navigate('/login', { state: { from: { pathname: `/events/${id}` } } });
@@ -63,7 +86,10 @@ export default function EventDetail() {
 
   return (
     <section className="detail-page">
-      <div className="detail-cover">{event.coverImage ? <img src={event.coverImage} alt={event.title} /> : <span>{event.category}</span>}</div>
+      <div className="detail-cover">
+        {event.coverImage ? <img src={event.coverImage} alt={event.title} /> : <span>{event.category}</span>}
+        {user && <button className={`wishlist-button ${saved ? 'saved' : ''}`} disabled={savingWishlist} onClick={toggleWishlist} aria-label={saved ? 'Remove from wishlist' : 'Add to wishlist'}><Heart fill={saved ? 'currentColor' : 'none'} /></button>}
+      </div>
       <div className="detail-layout">
         <article>
           <span className="category-pill">{event.category}</span>

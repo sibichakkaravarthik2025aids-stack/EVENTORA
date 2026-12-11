@@ -10,6 +10,7 @@ const emptyProfile = {
   description: '',
   website: '',
   logoUrl: '',
+  logoPublicId: '',
   address: '',
   city: '',
   socialLinks: {},
@@ -21,6 +22,7 @@ export default function OrganizerProfile() {
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
   const [busy, setBusy] = useState(false);
+  const [completion, setCompletion] = useState(null);
 
   useEffect(() => {
     api.get('/organizers/me')
@@ -29,6 +31,7 @@ export default function OrganizerProfile() {
           setProfile(data.profile);
           setForm({ ...emptyProfile, ...data.profile, socialLinks: data.profile.socialLinks || {} });
         }
+        setCompletion(data.completion);
       })
       .catch((err) => setError(err.message));
   }, []);
@@ -41,6 +44,7 @@ export default function OrganizerProfile() {
     try {
       const { data } = await api.put('/organizers/me', form);
       setProfile(data.profile);
+      setCompletion(data.completion);
       setSaved('Organizer profile saved and submitted for verification.');
     } catch (err) {
       setError(err.message);
@@ -54,6 +58,7 @@ export default function OrganizerProfile() {
   return (
     <section className="section page-section">
       <div className="dashboard-heading"><div><span className="eyebrow dark">ORGANIZER PROFILE</span><h1>Organization details</h1></div>{profile && <span className={`status ${profile.verificationStatus === 'verified' ? 'confirmed' : 'pending'}`}>{profile.verificationStatus}</span>}</div>
+      {completion && <div className="panel"><strong>Profile completion: {completion.percentage}%</strong>{completion.missingFields.length > 0 && <p>Missing: {completion.missingFields.join(', ')}</p>}</div>}
       {error && <p className="form-error">{error}</p>}
       {saved && <p className="success-message">{saved}</p>}
       <form className="panel form-panel profile-form" onSubmit={submit}>
@@ -68,7 +73,13 @@ export default function OrganizerProfile() {
         <label>Organization description<textarea required minLength={20} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
         <label>Address<textarea required value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} /></label>
         <label>Logo URL<input type="url" value={form.logoUrl} onChange={(event) => setForm({ ...form, logoUrl: event.target.value })} /></label>
-        <ImageUpload kind="organizer-logo" onUploaded={({ url }) => setForm({ ...form, logoUrl: url })} label="Upload organizer logo" />
+        <ImageUpload
+          kind="organizer-logo"
+          publicId={form.logoPublicId}
+          onUploaded={({ url, publicId }) => setForm({ ...form, logoUrl: url, logoPublicId: publicId })}
+          onDeleted={() => setForm({ ...form, logoUrl: '', logoPublicId: '' })}
+          label="Upload organizer logo"
+        />
         <div className="form-row">
           {['facebook', 'instagram', 'linkedin', 'twitter'].map((field) => <label key={field}>{field[0].toUpperCase() + field.slice(1)}<input type="url" value={form.socialLinks[field] || ''} onChange={(event) => updateSocial(field, event.target.value)} /></label>)}
         </div>

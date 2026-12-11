@@ -9,7 +9,12 @@
   "scripts": {
     "dev": "concurrently -n API,WEB -c blue,green \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client",
-    "test": "npm run test -w server",
+    "test": "npm run test -w server && npm run test -w client",
+    "test:unit": "npm run test:unit -w server && npm run test -w client",
+    "test:integration": "npm run test:integration -w server",
+    "test:replica": "npm run test:replica -w server",
+    "test:external": "npm run test:external -w server",
+    "test:e2e": "npm run test:e2e -w client",
     "start": "npm run start -w server"
   },
   "devDependencies": {

@@ -4,6 +4,8 @@ import Event from '../models/Event.js';
 import Review from '../models/Review.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { writeAuditLog } from '../services/audit.js';
+import { paginationFromQuery } from '../utils/validation.js';
 
 function sanitizeComment(value) {
   return value.replace(/<[^>]*>/g, '').replace(/[^\S\r\n]+/g, ' ').trim();
@@ -21,13 +23,19 @@ async function recalculateEventRating(eventId) {
 }
 
 export const listReviews = asyncHandler(async (req, res) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const limit = Math.min(Math.max(Number(req.query.limit) || 10, 1), 50);
+  if (!mongoose.isValidObjectId(req.params.eventId)) throw new AppError('Invalid event', 400);
+  const { page, limit } = paginationFromQuery(req.query, { defaultLimit: 10, maxLimit: 50 });
+  const sort = {
+    newest: { createdAt: -1 },
+    oldest: { createdAt: 1 },
+    highest: { rating: -1, createdAt: -1 },
+    lowest: { rating: 1, createdAt: -1 },
+  }[req.query.sort] || { createdAt: -1 };
   const filter = { event: req.params.eventId, status: 'approved' };
   const [reviews, total] = await Promise.all([
     Review.find(filter)
       .populate('attendee', 'name')
-      .sort({ createdAt: -1 })
+      .sort(sort)
       .skip((page - 1) * limit)
       .limit(limit),
     Review.countDocuments(filter),
@@ -35,7 +43,16 @@ export const listReviews = asyncHandler(async (req, res) => {
   res.json({ reviews, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
 });
 
+export const listReviewsForModeration = asyncHandler(async (_req, res) => {
+  const reviews = await Review.find({ status: 'pending' })
+    .populate('attendee', 'name email')
+    .populate('event', 'title')
+    .sort({ createdAt: -1 });
+  res.json({ reviews });
+});
+
 export const submitReview = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.eventId)) throw new AppError('Invalid event', 400);
   const event = await Event.findById(req.params.eventId);
   if (!event) throw new AppError('Event not found', 404);
   if (event.endAt > new Date()) throw new AppError('Reviews can be submitted after the event ends', 409);
@@ -54,7 +71,7 @@ export const submitReview = asyncHandler(async (req, res) => {
       attendee: req.user.id,
       rating: req.body.rating,
       comment,
-      status: 'approved',
+      status: 'pending',
     });
     await recalculateEventRating(event._id);
     res.status(201).json({ review });
@@ -65,6 +82,7 @@ export const submitReview = asyncHandler(async (req, res) => {
 });
 
 export const updateReview = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new AppError('Invalid review', 400);
   const review = await Review.findOne({ _id: req.params.id, attendee: req.user.id });
   if (!review) throw new AppError('Review not found', 404);
   review.rating = req.body.rating;
@@ -76,6 +94,7 @@ export const updateReview = asyncHandler(async (req, res) => {
 });
 
 export const deleteReview = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new AppError('Invalid review', 400);
   const review = await Review.findOneAndDelete({ _id: req.params.id, attendee: req.user.id });
   if (!review) throw new AppError('Review not found', 404);
   await recalculateEventRating(review.event);
@@ -83,10 +102,20 @@ export const deleteReview = asyncHandler(async (req, res) => {
 });
 
 export const moderateReview = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.id)) throw new AppError('Invalid review', 400);
   const review = await Review.findById(req.params.id);
   if (!review) throw new AppError('Review not found', 404);
   review.status = req.body.status;
   await review.save();
   await recalculateEventRating(review.event);
+  await writeAuditLog({
+    actor: req.user.id,
+    actorRole: req.user.role,
+    action: `review.${req.body.status}`,
+    targetResource: 'review',
+    resourceId: review.id,
+    metadata: { eventId: review.event },
+    request: req,
+  });
   res.json({ review });
 });

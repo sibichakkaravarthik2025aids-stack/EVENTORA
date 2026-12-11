@@ -1,35 +1,37 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import api from '../api';
+import api, { setAccessToken } from '../api';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    const saved = localStorage.getItem('eventora_user');
-    return saved ? JSON.parse(saved) : null;
-  });
-  const [loading, setLoading] = useState(Boolean(localStorage.getItem('eventora_token')));
+  const [user, setUser] = useState(null);
+  const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = localStorage.getItem('eventora_token');
-    if (!token) return;
-    api
-      .get('/auth/me')
-      .then(({ data }) => {
+    const restoreSession = async () => {
+      try {
+        await api.get('/auth/csrf-token');
+        const { data } = await api.post('/auth/refresh');
+        setAccessToken(data.token);
         setUser(data.user);
-        localStorage.setItem('eventora_user', JSON.stringify(data.user));
-      })
-      .catch(() => {
-        localStorage.removeItem('eventora_token');
-        localStorage.removeItem('eventora_user');
+      } catch {
+        setAccessToken();
         setUser(null);
-      })
-      .finally(() => setLoading(false));
+      } finally {
+        setLoading(false);
+      }
+    };
+    restoreSession();
+    const expireSession = () => {
+      setAccessToken();
+      setUser(null);
+    };
+    globalThis.addEventListener?.('eventora:session-expired', expireSession);
+    return () => globalThis.removeEventListener?.('eventora:session-expired', expireSession);
   }, []);
 
   const authenticate = (data) => {
-    localStorage.setItem('eventora_token', data.token);
-    localStorage.setItem('eventora_user', JSON.stringify(data.user));
+    setAccessToken(data.token);
     setUser(data.user);
   };
 
@@ -39,8 +41,7 @@ export function AuthProvider({ children }) {
     } catch {
       // Clear local credentials even when the server session is already unavailable.
     }
-    localStorage.removeItem('eventora_token');
-    localStorage.removeItem('eventora_user');
+    setAccessToken();
     setUser(null);
   };
 

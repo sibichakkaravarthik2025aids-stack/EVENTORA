@@ -8,19 +8,28 @@ export default function OrganizerAttendees() {
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [sort, setSort] = useState('newest');
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
 
   const load = () => {
     setLoading(true);
-    api.get('/dashboard/organizer/attendees', { params: { search, status } })
-      .then(({ data }) => setBookings(data.bookings))
+    api.get('/dashboard/organizer/attendees', { params: { search, status, sort, page, limit: 25 } })
+      .then(({ data }) => {
+        setBookings(data.bookings);
+        setPages(data.pagination.pages);
+      })
       .catch((err) => setError(err.message))
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, [search, status]);
+  useEffect(load, [search, status, sort, page]);
 
   const download = async (path, filename) => {
-    const response = await api.get(path, { responseType: 'blob' });
+    const response = await api.get(path, {
+      responseType: 'blob',
+      params: { search, status },
+    });
     const url = URL.createObjectURL(response.data);
     const link = document.createElement('a');
     link.href = url;
@@ -35,9 +44,11 @@ export default function OrganizerAttendees() {
       <div className="filters">
         <label><Search /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search attendee name or email" /></label>
         <select value={status} onChange={(event) => setStatus(event.target.value)}><option value="">All statuses</option>{['pending', 'payment_pending', 'confirmed', 'cancelled', 'expired', 'refund_pending', 'refunded', 'failed'].map((item) => <option key={item}>{item}</option>)}</select>
+        <select value={sort} onChange={(event) => setSort(event.target.value)}><option value="newest">Newest</option><option value="oldest">Oldest</option><option value="name">Attendee name</option><option value="event">Event name</option></select>
       </div>
       {error && <p className="form-error">{error}</p>}
       {loading ? <div className="page-loader">Loading attendees...</div> : bookings.length ? <div className="table-wrap"><table><thead><tr><th>Reference</th><th>Attendee</th><th>Event</th><th>Ticket</th><th>Status</th><th>Check-in</th><th>Report</th></tr></thead><tbody>{bookings.map((booking) => <tr key={booking._id}><td>{booking.bookingCode}</td><td>{booking.attendee?.name}<br /><small>{booking.attendee?.email}</small></td><td>{booking.event?.title}</td><td>{booking.ticketTier.name} × {booking.quantity}</td><td><span className={`status ${booking.status}`}>{booking.status}</span></td><td>{booking.checkedInAt ? new Date(booking.checkedInAt).toLocaleString() : 'Not checked in'}</td><td><button className="table-action" onClick={() => download(`/dashboard/organizer/events/${booking.event._id}/report.pdf`, `${booking.event.title}-report.pdf`)}><FileText /> PDF</button></td></tr>)}</tbody></table></div> : <div className="empty-state">No attendee records match these filters.</div>}
+      {pages > 1 && <div className="pagination"><button disabled={page === 1} onClick={() => setPage((current) => current - 1)}>Previous</button><span>Page {page} of {pages}</span><button disabled={page === pages} onClick={() => setPage((current) => current + 1)}>Next</button></div>}
     </section>
   );
 }

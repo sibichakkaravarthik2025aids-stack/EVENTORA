@@ -139,7 +139,7 @@ export const createBooking = asyncHandler(async (req, res) => {
       },
     },
     { $inc: { 'ticketTiers.$[tier].sold': quantity } },
-    { arrayFilters: [{ 'tier._id': tierId }], new: true },
+    { arrayFilters: [{ 'tier._id': tierId }], returnDocument: 'after' },
   );
   if (!updated) throw new AppError('Tickets were just sold out', 409);
 
@@ -273,6 +273,15 @@ export const verifyPayment = asyncHandler(async (req, res) => {
   });
   const event = await Event.findById(booking.event);
   await sendBookingEmails({ booking, event, recipient: req.user, includePayment: true });
+  await writeAuditLog({
+    actor: req.user.id,
+    actorRole: req.user.role,
+    action: 'payment.verified',
+    targetResource: 'booking',
+    resourceId: booking.id,
+    metadata: { paymentId: req.body.razorpay_payment_id },
+    request: req,
+  });
   res.json({ booking });
 });
 

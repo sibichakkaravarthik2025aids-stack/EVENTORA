@@ -1,0 +1,32 @@
+name: Optional external integrations
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  external:
+    runs-on: ubuntu-latest
+    environment: external-test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run test:external
+        env:
+          EVENTORA_EXTERNAL_TESTS: 'true'
+          MONGODB_URI_TEST: ${{ secrets.MONGODB_URI_TEST }}
+          RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_TEST_KEY_ID }}
+          RAZORPAY_KEY_SECRET: ${{ secrets.RAZORPAY_TEST_KEY_SECRET }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_TEST_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_TEST_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_TEST_API_SECRET }}
+          SMTP_HOST: ${{ secrets.SMTP_TEST_HOST }}
+          SMTP_USER: ${{ secrets.SMTP_TEST_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_TEST_PASS }}
+          SMTP_TEST_TO: ${{ secrets.SMTP_TEST_TO }}

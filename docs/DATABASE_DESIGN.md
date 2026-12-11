@@ -24,4 +24,4 @@ Important constraints:
 - Review and wishlist uniqueness prevents duplicate records.
 - Event and booking indexes support public discovery and attendee queries.
 
-MongoDB transactions are not required for the current atomic inventory flow. The application is designed so that a MongoDB replica set can later wrap related writes in a transaction without changing API contracts.
+MongoDB transactions are not required for the current atomic inventory flow. The test suite can start a MongoDB Memory Server replica set with `MONGOMS_REPLICA_SET=true` or use `MONGODB_URI_TEST` pointing to a replica-set test database for future transaction-based workflows.

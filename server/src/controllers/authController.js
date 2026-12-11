@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import RefreshToken from '../models/RefreshToken.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { sendEmail } from '../services/email.js';
@@ -8,14 +9,14 @@ import { createNotification } from '../services/notifications.js';
 import { writeAuditLog } from '../services/audit.js';
 
 function createAccessToken(user) {
-  return jwt.sign({ role: user.role }, process.env.JWT_SECRET, {
+  return jwt.sign({ role: user.role, emailVerified: Boolean(user.emailVerifiedAt) }, process.env.JWT_SECRET, {
     subject: user.id,
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
+    expiresIn: process.env.JWT_EXPIRES_IN || '15m',
   });
 }
 
-function createRefreshToken(user) {
-  return jwt.sign({ type: 'refresh' }, process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET, {
+function createRefreshToken(user, familyId) {
+  return jwt.sign({ type: 'refresh', familyId, jti: crypto.randomUUID() }, process.env.JWT_REFRESH_SECRET || process.env.JWT_SECRET, {
     subject: user.id,
     expiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '30d',
   });
@@ -25,16 +26,28 @@ function tokenHash(token) {
   return crypto.createHash('sha256').update(token).digest('hex');
 }
 
-async function issueSession(user, res) {
+function refreshLifetimeMs() {
+  const value = process.env.JWT_REFRESH_EXPIRES_IN || '30d';
+  const match = /^(\d+)([dh])$/.exec(value);
+  if (!match) return 30 * 24 * 60 * 60 * 1000;
+  const amount = Number(match[1]);
+  return amount * (match[2] === 'h' ? 60 * 60 * 1000 : 24 * 60 * 60 * 1000);
+}
+
+async function issueSession(user, res, familyId = crypto.randomUUID()) {
   const token = createAccessToken(user);
-  const refreshToken = createRefreshToken(user);
-  user.refreshTokenHash = tokenHash(refreshToken);
-  await user.save();
+  const refreshToken = createRefreshToken(user, familyId);
+  await RefreshToken.create({
+    user: user.id,
+    tokenHash: tokenHash(refreshToken),
+    familyId,
+    expiresAt: new Date(Date.now() + refreshLifetimeMs()),
+  });
   res.cookie('eventora_refresh', refreshToken, {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-    maxAge: 30 * 24 * 60 * 60 * 1000,
+    maxAge: refreshLifetimeMs(),
     path: '/api/auth',
   });
   return { token, user: publicUser(user) };
@@ -46,6 +59,7 @@ function publicUser(user) {
     name: user.name,
     email: user.email,
     role: user.role,
+    emailVerified: Boolean(user.emailVerifiedAt),
   };
 }
 
@@ -61,7 +75,10 @@ export const register = asyncHandler(async (req, res) => {
   const emailResult = await sendEmail({
     to: user.email,
     template: 'verification',
-    data: { token: verificationToken },
+    data: {
+      token: verificationToken,
+      verificationUrl: `${process.env.CLIENT_URL || 'http://localhost:5173'}/verify-email?token=${verificationToken}`,
+    },
     dedupeKey: `verification:${user.id}`,
   });
   if (!emailResult.sent) console.info(emailResult.reason);
@@ -120,17 +137,56 @@ export const refresh = asyncHandler(async (req, res) => {
   } catch {
     throw new AppError('Refresh session has expired', 401);
   }
-  const user = await User.findById(payload.sub).select('+password');
-  if (!user || !user.isActive || user.refreshTokenHash !== tokenHash(token)) {
+  if (payload.type !== 'refresh' || !payload.familyId) {
     throw new AppError('Refresh session is unavailable', 401);
   }
-  res.json(await issueSession(user, res));
+  const user = await User.findById(payload.sub).select('+password');
+  if (!user || !user.isActive) {
+    throw new AppError('Refresh session is unavailable', 401);
+  }
+  const hash = tokenHash(token);
+  const record = await RefreshToken.findOneAndUpdate(
+    { tokenHash: hash, revokedAt: { $exists: false }, expiresAt: { $gt: new Date() } },
+    { revokedAt: new Date() },
+    { returnDocument: 'after' },
+  );
+  if (!record) {
+    const reused = await RefreshToken.findOne({ tokenHash: hash });
+    if (reused) {
+      await RefreshToken.updateMany(
+        { familyId: reused.familyId, revokedAt: { $exists: false } },
+        { revokedAt: new Date() },
+      );
+    }
+    throw new AppError('Refresh session reuse detected', 401);
+  }
+  const nextToken = createRefreshToken(user, payload.familyId);
+  const nextHash = tokenHash(nextToken);
+  await RefreshToken.create({
+    user: user.id,
+    tokenHash: nextHash,
+    familyId: payload.familyId,
+    expiresAt: new Date(Date.now() + refreshLifetimeMs()),
+  });
+  record.replacedByHash = nextHash;
+  await record.save();
+  res.cookie('eventora_refresh', nextToken, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+    maxAge: refreshLifetimeMs(),
+    path: '/api/auth',
+  });
+  res.json({ token: createAccessToken(user), user: publicUser(user) });
 });
 
 export const logout = asyncHandler(async (req, res) => {
-  if (req.user) {
-    req.user.refreshTokenHash = undefined;
-    await req.user.save();
+  const refreshToken = req.cookies?.eventora_refresh;
+  if (refreshToken) {
+    await RefreshToken.updateMany(
+      { tokenHash: tokenHash(refreshToken), revokedAt: { $exists: false } },
+      { revokedAt: new Date() },
+    );
   }
   res.clearCookie('eventora_refresh', { path: '/api/auth' });
   await writeAuditLog({
@@ -165,6 +221,26 @@ export const verifyEmail = asyncHandler(async (req, res) => {
   res.json({ message: 'Email verified' });
 });
 
+export const resendVerification = asyncHandler(async (req, res) => {
+  const user = await User.findOne({ email: req.body.email });
+  if (user && !user.emailVerifiedAt) {
+    const token = crypto.randomBytes(32).toString('hex');
+    user.emailVerificationTokenHash = tokenHash(token);
+    user.emailVerificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await user.save();
+    await sendEmail({
+      to: user.email,
+      template: 'verification',
+      data: {
+        token,
+        verificationUrl: `${process.env.CLIENT_URL || 'http://localhost:5173'}/verify-email?token=${token}`,
+      },
+      dedupeKey: `verification-resend:${user.id}:${user.emailVerificationExpiresAt.getTime()}`,
+    });
+  }
+  res.json({ message: 'If an unverified account exists, a new verification email has been sent.' });
+});
+
 export const forgotPassword = asyncHandler(async (req, res) => {
   const user = await User.findOne({ email: req.body.email });
   if (user) {
@@ -176,7 +252,10 @@ export const forgotPassword = asyncHandler(async (req, res) => {
     const emailResult = await sendEmail({
       to: user.email,
       template: 'password_reset',
-      data: { token },
+      data: {
+        token,
+        resetUrl: `${process.env.CLIENT_URL || 'http://localhost:5173'}/forgot-password?token=${token}`,
+      },
       dedupeKey: `password-reset:${user.id}:${passwordResetExpiresAt}`,
     });
     if (!emailResult.sent) console.info(emailResult.reason);
@@ -193,7 +272,7 @@ export const resetPassword = asyncHandler(async (req, res) => {
   user.password = req.body.password;
   user.passwordResetTokenHash = undefined;
   user.passwordResetExpiresAt = undefined;
-  user.refreshTokenHash = undefined;
   await user.save();
+  await RefreshToken.updateMany({ user: user.id, revokedAt: { $exists: false } }, { revokedAt: new Date() });
   res.json({ message: 'Password updated' });
 });

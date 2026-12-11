@@ -33,3 +33,10 @@ export function requireRole(...roles) {
     next();
   };
 }
+
+export function requireVerified(req, _res, next) {
+  if (!req.user?.emailVerifiedAt) {
+    return next(new AppError('Verify your email address before performing this action', 403));
+  }
+  next();
+}

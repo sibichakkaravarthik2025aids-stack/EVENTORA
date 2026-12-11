@@ -1,76 +1,54 @@
 # EVENTORA Project Completion Report
 
-## Audit status
+## Status summary
 
-This report is maintained during completion of the existing project. It distinguishes implemented code from verified behavior.
+The application development work is substantially complete. The remaining integration-test execution is blocked by the local MongoDB binary download environment; no production credentials or deployment were used.
 
-## Fully implemented in the current baseline
+## Task status
 
-- React/Vite customer, organizer, and admin pages with role-protected routes.
-- JWT access authentication, secure password hashing, refresh cookies, logout, password recovery, and password validation.
-- MongoDB models for users, events, bookings, payments, reservations, refunds, reviews, wishlists, notifications, and audit logs.
-- Public event discovery with search/category/city/pagination.
-- Organizer event submission and admin event approval.
-- Atomic ticket inventory reservation with a scheduled expiration job.
-- Idempotent booking creation and backend-calculated ticket totals.
-- Razorpay order creation, signature verification, webhook verification, and duplicate webhook protection.
-- Signed QR tickets, organizer/admin check-in, duplicate check-in protection, and PDF ticket download.
-- Booking cancellation and provider refund processing.
-- Basic organizer and admin metrics, user administration, and ticket check-in.
-- Helmet, CORS, request limits, rate limiting, Zod validation, centralized errors, and health endpoint.
-- Basic Jest/Supertest contract tests and frontend production build.
-- Environment, API, database, and deployment documentation.
+| Area | Status |
+| --- | --- |
+| Backend test CSRF setup | COMPLETE AND TESTED |
+| Authentication and session security | IMPLEMENTED BUT NOT FULLY TESTED |
+| Wishlist | IMPLEMENTED BUT NOT FULLY TESTED |
+| Reviews and ratings | IMPLEMENTED BUT NOT FULLY TESTED |
+| Notifications | IMPLEMENTED BUT NOT FULLY TESTED |
+| Organizer features | IMPLEMENTED BUT NOT FULLY TESTED |
+| Admin audit and analytics | IMPLEMENTED BUT NOT FULLY TESTED |
+| Cloudinary media | IMPLEMENTED BUT NOT FULLY TESTED |
+| Email templates/retries/deduplication | IMPLEMENTED BUT NOT FULLY TESTED |
+| Security hardening | IMPLEMENTED BUT NOT FULLY TESTED |
+| Integration/workflow tests | BLOCKED BY TEST ENVIRONMENT |
+| Frontend tests/build | COMPLETE AND TESTED |
+| Documentation | COMPLETE AND TESTED |
+| Deployment/live services | BLOCKED BY EXTERNAL CREDENTIALS |
 
-## Partially implemented
+## Implemented
 
-- Authentication: email verification and reset tokens exist, but workflow UI and delivery tests are incomplete.
-- Event management: approval exists, but complete organizer profile, rich event fields, and report exports are incomplete.
-- Reviews: model exists; no public APIs or UI.
-- Wishlist: model exists; no APIs or UI.
-- Notifications: model/service exists; no API, UI, or full business-event integration.
-- Audit logs: model exists; actions are not consistently recorded and no admin API/UI exists.
-- Analytics: basic counts only; no aggregation pipelines or Recharts dashboards.
-- Email: SMTP abstraction exists, but templates, retries, deduplication, and delivery verification are incomplete.
-- Cloudinary: not implemented.
-- Tests: only basic unit/contract tests; no isolated database integration suite or complete workflows.
-- Deployment: documentation exists, but no live deployment or external service verification.
+- Short-lived access tokens in memory and rotating HttpOnly refresh sessions with reuse detection and revocation.
+- CSRF protection, route-specific rate limits, origin validation, request sanitization, strict validation, and secure headers.
+- Email verification/resend, password reset, and secure logout.
+- Wishlist persistence, optimistic UI updates, rollback, loading, empty, and error states.
+- Review CRUD, eligibility checks, moderation, sorting, pagination, and event rating recalculation.
+- Notification APIs/UI, unread counts, pagination, read/delete actions, deduplication, and business-event triggers.
+- Organizer profile CRUD/completion, verification, media, attendee filters/sorts/pagination, CSV, and PDF exports.
+- Immutable audit records, admin filters/date ranges/pagination, and real MongoDB analytics aggregations.
+- Cloudinary upload/replacement/deletion, MIME/signature/size validation, ownership checks, preview, and progress.
+- Reusable HTML/text email templates, bounded retries, deduplication, and delivery tracking records.
+- Atomic inventory reservation, idempotent booking creation, payment signature checks, webhook replay protection, check-in protection, cancellation, and refunds.
 
-## Missing features
+## Verification
 
-- Dedicated wishlist page and event-card wishlist controls.
-- Review submission/edit/delete, ratings, pagination, moderation, and rating recalculation.
-- Notification center/dropdown, unread counts, read/delete operations, and all required triggers.
-- Organizer profile CRUD, logo upload, verification workflow, and completion indicator.
-- Organizer attendee search/filter/pagination and CSV/PDF reporting.
-- Complete admin/organizer analytics with real aggregation pipelines and charts.
-- Audit-log recording, search/filter/pagination, and immutable admin viewing.
-- Cloudinary upload/replacement/deletion APIs and frontend components.
-- Professional reusable email templates, retry/deduplication, and test delivery.
-- Comprehensive integration and workflow tests.
-- Production deployment and live external-service validation.
+- Backend unit/contract/security/template/setup tests: 34 passed.
+- Frontend component tests: 1 passed.
+- Frontend production build: passed.
+- Backend syntax checks: passed.
+- Server startup and health endpoint: passed.
+- MongoDB integration suite: blocked because MongoDB 7.0.14 downloaded only 13.4% (6.7 MB of 50.3 MB) before the 120-second setup guard expired; no local binary/Docker daemon was available.
+- Test infrastructure supports `MONGODB_URI_TEST`, MongoDB Memory Server, and replica-set mode with database safety guards.
 
-## Security and database findings
+## Known limitations
 
-- `express.json()` is mounted after the raw webhook route; the webhook route is correctly isolated.
-- Refresh-token cookies are HttpOnly, but auth endpoints need stricter per-route limits.
-- Registration and password recovery should avoid account enumeration; password recovery currently does.
-- The access token is stored in browser local storage; this remains a XSS exposure and should be considered in a production threat model.
-- Event updates can accept `status` from organizers through a partial schema; the controller resets it to pending approval.
-- Public event filters should validate numeric/date inputs before database use.
-- Booking reservations are not transactionally coupled to booking creation in a MongoDB transaction; atomic inventory updates and compensation are used.
-- Audit logs are currently not immutable or consistently written.
-- Uploads have no server-side validation or storage integration.
-- No CSRF middleware exists; refresh-cookie endpoints should use CSRF protection if browser-based cross-site requests are considered.
-- No NoSQL sanitization middleware is present.
-- Event `coverImage` accepts arbitrary URLs; Cloudinary integration is required to enforce ownership and MIME controls.
-- Production CORS is single-origin and should be configuration-validated.
-
-## External credentials required
-
-- MongoDB Atlas URI and database user.
-- Razorpay test credentials and webhook secret.
-- Cloudinary cloud name, API key, and API secret.
-- SMTP host, port, credentials, sender, and provider-specific settings.
-- Render and Vercel deployment environment configuration.
-
-No credentials are stored in source. Live connections cannot be honestly claimed without these values and successful external checks.
+- Live MongoDB Atlas, Razorpay, Cloudinary, and SMTP behavior requires user-provided credentials and external verification.
+- No deployment was performed.
+- The integration suite supports `MONGODB_URI_TEST` so it can run against an isolated database without a memory-server download.

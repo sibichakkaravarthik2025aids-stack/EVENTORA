@@ -7,20 +7,23 @@ export default function AdminDashboard() {
   const [users, setUsers] = useState([]);
   const [events, setEvents] = useState([]);
   const [profiles, setProfiles] = useState([]);
+  const [reviews, setReviews] = useState([]);
   const [error, setError] = useState('');
 
   const load = async () => {
     try {
-      const [dashboard, userData, eventData, profileData] = await Promise.all([
+      const [dashboard, userData, eventData, profileData, reviewData] = await Promise.all([
         api.get('/dashboard/admin'),
         api.get('/dashboard/admin/users'),
         api.get('/events/admin/all'),
         api.get('/organizers'),
+        api.get('/reviews/moderation'),
       ]);
       setSummary(dashboard.data.summary);
       setUsers(userData.data.users);
       setEvents(eventData.data.events);
       setProfiles(profileData.data.profiles);
+      setReviews(reviewData.data.reviews);
     } catch (err) {
       setError(err.message);
     }
@@ -46,6 +49,11 @@ export default function AdminDashboard() {
     load();
   };
 
+  const moderateReview = async (review, status) => {
+    await api.patch(`/reviews/${review._id}/moderate`, { status });
+    load();
+  };
+
   return (
     <section className="section dashboard page-section">
       <div className="dashboard-heading"><div><span className="eyebrow dark">PLATFORM CONTROL</span><h1>Admin dashboard</h1></div><ShieldCheck /></div>
@@ -59,6 +67,11 @@ export default function AdminDashboard() {
         <div><span><IndianRupee /></span><p>Gross revenue</p><strong>₹{summary.revenue.toLocaleString('en-IN')}</strong></div>
         <div><span><Ticket /></span><p>Attendance</p><strong>{summary.attendance}</strong></div>
       </div>}
+      <div className="panel">
+        <h2>Review moderation</h2>
+        <div className="table-wrap"><table><thead><tr><th>Event</th><th>Reviewer</th><th>Rating</th><th>Comment</th><th>Action</th></tr></thead><tbody>{reviews.map((review) => <tr key={review._id}><td>{review.event?.title}</td><td>{review.attendee?.name}</td><td>{review.rating}/5</td><td>{review.comment}</td><td><button className="table-action" onClick={() => moderateReview(review, 'approved')}>Approve</button>{' '}<button className="table-action" onClick={() => moderateReview(review, 'rejected')}>Reject</button></td></tr>)}</tbody></table></div>
+        {!reviews.length && <p className="empty-state">No reviews awaiting moderation.</p>}
+      </div>
       <div className="panel">
         <h2>Organizer verification</h2>
         <div className="table-wrap"><table><thead><tr><th>Organization</th><th>Contact</th><th>Status</th><th>Action</th></tr></thead><tbody>{profiles.map((profile) => <tr key={profile._id}><td>{profile.organizationName}</td><td>{profile.email}<br /><small>{profile.contactNumber}</small></td><td><span className={`status ${profile.verificationStatus === 'verified' ? 'confirmed' : 'pending'}`}>{profile.verificationStatus}</span></td><td>{profile.verificationStatus !== 'verified' && <><button className="table-action" onClick={() => verifyOrganizer(profile, 'verified')}>Verify</button>{' '}<button className="table-action" onClick={() => verifyOrganizer(profile, 'rejected')}>Reject</button></>}</td></tr>)}</tbody></table></div>

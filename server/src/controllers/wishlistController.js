@@ -3,10 +3,10 @@ import Event from '../models/Event.js';
 import Wishlist from '../models/Wishlist.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { paginationFromQuery } from '../utils/validation.js';
 
 export const getWishlist = asyncHandler(async (req, res) => {
-  const page = Math.max(Number(req.query.page) || 1, 1);
-  const limit = Math.min(Math.max(Number(req.query.limit) || 12, 1), 50);
+  const { page, limit } = paginationFromQuery(req.query, { defaultLimit: 12, maxLimit: 50 });
   const filter = { attendee: req.user.id };
   const [items, total] = await Promise.all([
     Wishlist.find(filter)
@@ -39,12 +39,14 @@ export const addWishlistEvent = asyncHandler(async (req, res) => {
 });
 
 export const removeWishlistEvent = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.eventId)) throw new AppError('Invalid event', 400);
   const item = await Wishlist.findOneAndDelete({ attendee: req.user.id, event: req.params.eventId });
   if (!item) throw new AppError('Wishlist event not found', 404);
   res.status(204).end();
 });
 
 export const wishlistStatus = asyncHandler(async (req, res) => {
+  if (!mongoose.isValidObjectId(req.params.eventId)) throw new AppError('Invalid event', 400);
   const saved = await Wishlist.exists({ attendee: req.user.id, event: req.params.eventId });
   res.json({ saved: Boolean(saved) });
 });

@@ -28,6 +28,7 @@ const subjects = {
   event_update: 'An EVENTORA event has changed',
   event_approval: 'Your EVENTORA event was approved',
   event_rejection: 'Your EVENTORA event needs changes',
+  event_cancellation: 'Your EVENTORA event was cancelled',
   organizer_verification: 'Organizer verification update',
 };
 
@@ -35,8 +36,8 @@ export function renderEmailTemplate(template, data = {}) {
   const safe = Object.fromEntries(Object.entries(data).map(([key, value]) => [key, escapeHtml(value)]));
   const content = {
     welcome: `<p>Welcome, <strong>${safe.name}</strong>. Discover events and keep every ticket in one place.</p>`,
-    verification: `<p>Verify your email address to secure your account.</p><p><strong>Verification token:</strong> <code>${safe.token}</code></p>`,
-    password_reset: `<p>Use this token within 30 minutes to reset your password:</p><p><strong>${safe.token}</strong></p>`,
+    verification: `<p>Verify your email address to secure your account.</p><p><a href="${safe.verificationUrl}">Verify email</a></p><p>Or use this token: <code>${safe.token}</code></p>`,
+    password_reset: `<p>Use the link below within 30 minutes to reset your password:</p><p><a href="${safe.resetUrl}">Reset password</a></p><p>Or use this token: <code>${safe.token}</code></p>`,
     booking_confirmation: `<p>Your booking <strong>${safe.bookingCode}</strong> for <strong>${safe.eventTitle}</strong> is confirmed.</p><p>${safe.ticketType} × ${safe.quantity}</p>`,
     payment_confirmation: `<p>We received <strong>${formatCurrency(data.amount, data.currency)}</strong> for booking <strong>${safe.bookingCode}</strong>.</p>`,
     payment_failure: `<p>Payment for booking <strong>${safe.bookingCode}</strong> failed. Your reservation was not confirmed.</p>`,
@@ -46,6 +47,7 @@ export function renderEmailTemplate(template, data = {}) {
     event_update: `<p><strong>${safe.eventTitle}</strong> has been updated. Please review the latest event details.</p>`,
     event_approval: `<p><strong>${safe.eventTitle}</strong> was approved and is now published.</p>`,
     event_rejection: `<p><strong>${safe.eventTitle}</strong> was not approved.</p><p>${safe.reason}</p>`,
+    event_cancellation: `<p><strong>${safe.eventTitle}</strong> has been cancelled.</p><p>${safe.reason}</p>`,
     organizer_verification: `<p>Your organizer profile status is <strong>${safe.status}</strong>.</p><p>${safe.reason}</p>`,
   }[template];
 

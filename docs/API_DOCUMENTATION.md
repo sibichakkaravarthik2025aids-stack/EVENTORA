@@ -1,46 +1,113 @@
 # EVENTORA API
 
-All application endpoints are under `/api`. Responses use `{ "error": { "message", "details" } }` for failures.
+All endpoints are under `/api`. JSON errors use:
 
-## Authentication
+```json
+{
+  "error": {
+    "message": "Validation failed",
+    "details": {}
+  }
+}
+```
 
-- `POST /auth/register` - register attendee or organizer
-- `POST /auth/login` - create access and refresh sessions
-- `POST /auth/refresh` - rotate the HttpOnly refresh session
-- `POST /auth/logout` - revoke the refresh session
-- `POST /auth/verify-email` - verify an emailed token
-- `POST /auth/forgot-password` - request a reset token
-- `POST /auth/reset-password` - set a new password
-- `GET /auth/me` - current authenticated user
+## Authentication and security
+
+Access tokens are returned in JSON and held in frontend memory. Refresh tokens are HttpOnly cookies. State-changing authenticated requests require `X-CSRF-Token`, matching the `eventora_csrf` cookie.
+
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/auth/csrf-token` | No | Issues a CSRF cookie and token |
+| `POST` | `/auth/register` | CSRF | Register attendee or organizer |
+| `POST` | `/auth/login` | CSRF | Login and create a session |
+| `POST` | `/auth/refresh` | CSRF + refresh cookie | Rotate refresh token and return a new access token |
+| `POST` | `/auth/logout` | CSRF + bearer | Revoke the active refresh session |
+| `POST` | `/auth/verify-email` | CSRF | Verify an emailed token |
+| `POST` | `/auth/resend-verification` | CSRF | Resend verification without account enumeration |
+| `POST` | `/auth/forgot-password` | CSRF | Request password reset |
+| `POST` | `/auth/reset-password` | CSRF | Reset password and revoke refresh sessions |
+| `GET` | `/auth/me` | Bearer | Return current user |
+
+Register request:
+
+```json
+{
+  "name": "Attendee Name",
+  "email": "attendee@example.com",
+  "password": "StrongPass1",
+  "role": "attendee"
+}
+```
 
 ## Events
 
-- `GET /events` - paginated public events; supports `search`, `category`, `city`, `date`, `maxPrice`, `sort`, `page`, and `limit`
-- `GET /events/:id` - public event details
-- `POST /events` - organizer/admin event submission
-- `PATCH /events/:id` - edit a draft or pending event
-- `DELETE /events/:id` - delete an owned event
-- `GET /events/organizer/mine` - organizer event inventory
-- `GET /events/admin/all` - all events for administrators
-- `PATCH /events/:id/review` - approve, reject, or suspend an event
+| Method | Endpoint | Auth/role | Description |
+| --- | --- | --- | --- |
+| `GET` | `/events` | No | Public events; supports search, category, city, date, maxPrice, sort, page, limit |
+| `GET` | `/events/:id` | No | Published event details |
+| `POST` | `/events` | Organizer/admin | Create event |
+| `PATCH` | `/events/:id` | Owner organizer/admin | Update event |
+| `DELETE` | `/events/:id` | Owner organizer/admin | Delete non-published event |
+| `GET` | `/events/organizer/mine` | Organizer/admin | Owned events |
+| `GET` | `/events/admin/all` | Admin | All events |
+| `PATCH` | `/events/:id/review` | Admin | Publish, reject, suspend, or cancel |
 
-## Bookings and tickets
+## Bookings and payments
 
-- `POST /bookings` - reserve tickets; requires `Idempotency-Key`
-- `POST /bookings/verify-payment` - verify a Razorpay payment signature
-- `GET /bookings/mine` - attendee bookings
-- `POST /bookings/:id/cancel` - cancel eligible confirmed booking
-- `GET /bookings/:id/ticket.pdf` - download an authenticated confirmed ticket
-- `GET /bookings/ticket/:code` - organizer/admin ticket lookup
+| Method | Endpoint | Auth/role | Description |
+| --- | --- | --- | --- |
+| `POST` | `/bookings` | Verified bearer | Create booking; requires `Idempotency-Key` |
+| `POST` | `/bookings/verify-payment` | Verified bearer | Verify Razorpay signature |
+| `GET` | `/bookings/mine` | Bearer | Current attendee bookings |
+| `POST` | `/bookings/:id/cancel` | Bearer owner | Cancel eligible booking |
+| `GET` | `/bookings/:id/ticket.pdf` | Bearer owner | Download confirmed ticket |
+| `GET` | `/bookings/ticket/:code` | Organizer/admin | Look up owned ticket |
+| `POST` | `/payments/razorpay/webhook` | Razorpay signature | Process captured/failed payments |
 
-## Payments and dashboards
+## Wishlist, reviews, and notifications
 
-- `POST /payments/razorpay/webhook` - verified Razorpay webhook endpoint
-- `GET /dashboard/organizer` - organizer metrics and bookings
-- `POST /dashboard/check-in` - signed QR check-in
-- `POST /dashboard/check-in/code` - booking-code check-in
-- `GET /dashboard/admin` - platform metrics
-- `GET /dashboard/admin/users` - user administration
-- `PATCH /dashboard/admin/users/:id` - enable or disable a user
+| Method | Endpoint | Auth | Description |
+| --- | --- | --- | --- |
+| `GET` | `/wishlist` | Bearer | Paginated wishlist |
+| `GET` | `/wishlist/:eventId/status` | Bearer | Saved status |
+| `POST` | `/wishlist/:eventId` | Bearer | Add event |
+| `DELETE` | `/wishlist/:eventId` | Bearer | Remove event |
+| `GET` | `/reviews/event/:eventId` | No | Approved reviews; supports sort, page, limit |
+| `POST` | `/reviews/event/:eventId` | Verified bearer | Submit pending review |
+| `PATCH` | `/reviews/:id` | Bearer owner | Edit review |
+| `DELETE` | `/reviews/:id` | Bearer owner | Delete review |
+| `GET` | `/reviews/moderation` | Admin | Pending reviews |
+| `PATCH` | `/reviews/:id/moderate` | Admin | Approve/reject review |
+| `GET` | `/notifications` | Bearer | Paginated notifications |
+| `GET` | `/notifications/unread-count` | Bearer | Unread count |
+| `PATCH` | `/notifications/read-all` | Bearer | Mark all read |
+| `PATCH` | `/notifications/:id/read` | Bearer owner | Mark one read |
+| `DELETE` | `/notifications/:id` | Bearer owner | Delete one |
+| `DELETE` | `/notifications` | Bearer | Delete all |
 
-Authentication uses `Authorization: Bearer <access-token>`. Refresh tokens are HttpOnly cookies and must be sent with credentials.
+## Organizer and admin
+
+| Method | Endpoint | Auth/role | Description |
+| --- | --- | --- | --- |
+| `GET` | `/organizers/me` | Organizer/admin | Current profile and completion |
+| `PUT` | `/organizers/me` | Organizer/admin | Create/update profile |
+| `GET` | `/organizers` | Admin | Profiles |
+| `PATCH` | `/organizers/:id/verify` | Admin | Verify/reject profile |
+| `GET` | `/dashboard/organizer/attendees` | Organizer/admin | Filtered/paginated attendees |
+| `GET` | `/dashboard/organizer/attendees.csv` | Organizer/admin | Filtered CSV export |
+| `GET` | `/dashboard/organizer/events/:eventId/report.pdf` | Organizer/admin owner | Event PDF report |
+| `GET` | `/dashboard/admin` | Admin | Platform summary |
+| `GET` | `/dashboard/admin/users` | Admin | Users |
+| `PATCH` | `/dashboard/admin/users/:id` | Admin | Activate/deactivate user |
+| `GET` | `/audit-logs` | Admin | Search/filter/paginated immutable logs |
+| `GET` | `/analytics/admin` | Admin | Aggregated platform analytics |
+| `GET` | `/analytics/organizer` | Organizer/admin | Owned-event analytics |
+
+## Media
+
+| Method | Endpoint | Auth/role | Description |
+| --- | --- | --- | --- |
+| `POST` | `/uploads/:kind` | Bearer | Upload `event`, `organizer-logo`, or `profile-image` |
+| `DELETE` | `/uploads/:kind` | Bearer | Delete owned uploaded image |
+
+Uploads are limited to 5 MB and JPEG, PNG, or WebP. Cloudinary credentials remain server-side.

@@ -8,6 +8,7 @@ import { verifyWebhookSignature } from '../services/razorpay.js';
 import { createNotification } from '../services/notifications.js';
 import { sendEmail } from '../services/email.js';
 import User from '../models/User.js';
+import { writeAuditLog } from '../services/audit.js';
 
 export const razorpayWebhook = asyncHandler(async (req, res) => {
   const signature = req.get('X-Razorpay-Signature');
@@ -57,6 +58,15 @@ export const razorpayWebhook = asyncHandler(async (req, res) => {
         dedupeKey: `payment-failure-email:${booking.id}`,
       });
     }
+    await writeAuditLog({
+      actor: booking.attendee,
+      actorRole: 'attendee',
+      action: eventId === 'payment.captured' ? 'payment.captured' : 'payment.failed',
+      targetResource: 'payment',
+      resourceId: payment.id,
+      metadata: { bookingId: booking.id, webhookEventId: payload.id },
+      request: req,
+    });
   }
 
   res.json({ received: true });

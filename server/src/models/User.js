@@ -25,7 +25,6 @@ const userSchema = new mongoose.Schema(
     emailVerificationExpiresAt: Date,
     passwordResetTokenHash: String,
     passwordResetExpiresAt: Date,
-    refreshTokenHash: String,
     organizerProfile: {
       companyName: { type: String, trim: true, maxlength: 120 },
       phone: { type: String, trim: true, maxlength: 30 },
@@ -37,10 +36,9 @@ const userSchema = new mongoose.Schema(
   { timestamps: true },
 );
 
-userSchema.pre('save', async function hashPassword(next) {
-  if (!this.isModified('password')) return next();
+userSchema.pre('save', async function hashPassword() {
+  if (!this.isModified('password')) return;
   this.password = await bcrypt.hash(this.password, 12);
-  next();
 });
 
 userSchema.methods.comparePassword = function comparePassword(password) {

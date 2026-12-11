@@ -15,6 +15,7 @@ import AnalyticsDashboard from './pages/AnalyticsDashboard';
 import AuditLogs from './pages/AuditLogs';
 import Tickets from './pages/Tickets';
 import Wishlist from './pages/Wishlist';
+import VerifyEmail from './pages/VerifyEmail';
 
 export default function App() {
   return (
@@ -26,6 +27,7 @@ export default function App() {
         <Route path="login" element={<AuthPage mode="login" />} />
         <Route path="register" element={<AuthPage mode="register" />} />
         <Route path="forgot-password" element={<PasswordRecovery />} />
+        <Route path="verify-email" element={<VerifyEmail />} />
         <Route path="tickets" element={<ProtectedRoute><Tickets /></ProtectedRoute>} />
         <Route path="wishlist" element={<ProtectedRoute><Wishlist /></ProtectedRoute>} />
         <Route path="notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />

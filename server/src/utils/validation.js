@@ -9,9 +9,31 @@ export function validate(schema) {
         new AppError('Validation failed', 400, result.error.flatten().fieldErrors),
       );
     }
+
     req.body = result.data;
     next();
   };
+}
+
+export function paginationFromQuery(query, { defaultLimit = 20, maxLimit = 50 } = {}) {
+  const parseInteger = (value, fallback, name) => {
+    if (value === undefined || value === '') return fallback;
+    if (!/^\d+$/.test(String(value))) throw new AppError(`Invalid ${name}`, 400);
+    const parsed = Number(value);
+    if (!Number.isSafeInteger(parsed) || parsed < 1) throw new AppError(`Invalid ${name}`, 400);
+    return parsed;
+  };
+  return {
+    page: parseInteger(query.page, 1, 'page'),
+    limit: Math.min(parseInteger(query.limit, defaultLimit, 'limit'), maxLimit),
+  };
+}
+
+export function optionalDateFromQuery(value, name) {
+  if (value === undefined || value === '') return undefined;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) throw new AppError(`Invalid ${name}`, 400);
+  return parsed;
 }
 
 export const registerSchema = z.object({
@@ -35,19 +57,24 @@ export const resetPasswordSchema = z.object({
   password: z.string().min(8).max(72).regex(/[A-Z]/).regex(/[a-z]/).regex(/\d/),
 });
 
-export const eventSchema = z.object({
+const dateSchema = z.string()
+  .refine((value) => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/.test(value), 'Invalid date')
+  .transform((value) => new Date(value))
+  .refine((value) => !Number.isNaN(value.getTime()), 'Invalid date');
+
+const eventFields = z.object({
   title: z.string().trim().min(3).max(120),
   description: z.string().trim().min(20).max(5000),
   category: z.string().trim().min(2).max(60),
   venue: z.string().trim().min(2).max(120),
   address: z.string().trim().min(3).max(240),
   city: z.string().trim().min(2).max(80),
-  startAt: z.coerce.date(),
-  endAt: z.coerce.date(),
+  startAt: dateSchema,
+  endAt: dateSchema,
   coverImage: z.string().url().or(z.literal('')).optional(),
   mapsUrl: z.string().url().or(z.literal('')).optional(),
-  bookingOpensAt: z.coerce.date().optional(),
-  bookingClosesAt: z.coerce.date().optional(),
+  bookingOpensAt: dateSchema.optional(),
+  bookingClosesAt: dateSchema.optional(),
   refundPolicy: z.string().trim().max(3000).optional(),
   terms: z.string().trim().max(3000).optional(),
   ticketTiers: z
@@ -64,6 +91,25 @@ export const eventSchema = z.object({
   featured: z.boolean().optional(),
 });
 
+function validateEventDates(event, context) {
+  if (event.endAt <= event.startAt) {
+    context.addIssue({ code: 'custom', path: ['endAt'], message: 'End date must be after start date' });
+  }
+  if (event.bookingOpensAt && event.bookingClosesAt && event.bookingClosesAt <= event.bookingOpensAt) {
+    context.addIssue({ code: 'custom', path: ['bookingClosesAt'], message: 'Booking close date must be after opening date' });
+  }
+}
+
+export const eventSchema = eventFields.superRefine(validateEventDates);
+export const eventUpdateSchema = eventFields.partial().superRefine((event, context) => {
+  if (event.startAt && event.endAt && event.endAt <= event.startAt) {
+    context.addIssue({ code: 'custom', path: ['endAt'], message: 'End date must be after start date' });
+  }
+  if (event.bookingOpensAt && event.bookingClosesAt && event.bookingClosesAt <= event.bookingOpensAt) {
+    context.addIssue({ code: 'custom', path: ['bookingClosesAt'], message: 'Booking close date must be after opening date' });
+  }
+});
+
 export const bookingSchema = z.object({
   eventId: z.string().min(1),
   tierId: z.string().min(1),
@@ -78,7 +124,7 @@ export const paymentSchema = z.object({
 });
 
 export const checkInSchema = z.object({
-  bookingCode: z.string().trim().regex(/^EVT-[A-F0-9]{10}$/),
+  bookingCode: z.string().trim().regex(/^EVT-[A-Z0-9]{10}$/),
 });
 
 export const userStatusSchema = z.object({
@@ -86,7 +132,7 @@ export const userStatusSchema = z.object({
 });
 
 export const eventDecisionSchema = z.object({
-  status: z.enum(['published', 'rejected', 'suspended']),
+  status: z.enum(['published', 'rejected', 'suspended', 'cancelled']),
   reason: z.string().trim().max(500).optional(),
 });
 

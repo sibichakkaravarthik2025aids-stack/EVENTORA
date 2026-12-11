@@ -6,12 +6,23 @@ import { renderEmailTemplate } from '../src/services/emailTemplates.js';
 
 describe('EVENTORA API contracts', () => {
   const app = createApp();
+  let csrfToken;
+  let csrfCookie;
 
-  beforeAll(() => {
+  beforeAll(async () => {
     process.env.JWT_SECRET = 'test-secret-that-is-at-least-32-characters-long';
     process.env.RAZORPAY_KEY_SECRET = 'test-razorpay-secret';
     process.env.RAZORPAY_WEBHOOK_SECRET = 'test-webhook-secret';
+    const response = await request(app).get('/api/auth/csrf-token');
+    csrfToken = response.body.csrfToken;
+    csrfCookie = response.headers['set-cookie'][0];
   });
+
+  function authenticatedRequest(method, path) {
+    return request(app)[method](path)
+      .set('X-CSRF-Token', csrfToken)
+      .set('Cookie', csrfCookie);
+  }
 
   test('reports API health', async () => {
     const response = await request(app).get('/api/health');
@@ -19,13 +30,28 @@ describe('EVENTORA API contracts', () => {
     expect(response.body).toEqual({ status: 'ok' });
   });
 
+  test('reports database readiness', async () => {
+    const response = await request(app).get('/api/ready');
+    expect(response.status).toBe(503);
+    expect(response.body.status).toBe('not_ready');
+  });
+
   test('rejects unauthenticated booking requests', async () => {
     const response = await request(app).post('/api/bookings').send({});
     expect(response.status).toBe(401);
   });
 
-  test('rejects malformed registration before database access', async () => {
+  test('rejects state-changing auth requests without a CSRF token', async () => {
     const response = await request(app).post('/api/auth/register').send({
+      name: 'Valid User',
+      email: 'valid@example.com',
+      password: 'StrongPass1',
+    });
+    expect(response.status).toBe(403);
+  });
+
+  test('rejects malformed registration before database access', async () => {
+    const response = await authenticatedRequest('post', '/api/auth/register').send({
       name: 'A',
       email: 'not-an-email',
       password: 'short',
@@ -58,7 +84,7 @@ describe('EVENTORA API contracts', () => {
   });
 
   test('rejects invalid password reset payloads', async () => {
-    const response = await request(app).post('/api/auth/reset-password').send({
+    const response = await authenticatedRequest('post', '/api/auth/reset-password').send({
       token: 'short',
       password: 'short',
     });

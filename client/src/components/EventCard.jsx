@@ -19,12 +19,16 @@ export default function EventCard({ event, onWishlistRemoved }) {
   const toggleWishlist = async (clickEvent) => {
     clickEvent.preventDefault();
     if (!user) return;
+    const previous = saved;
+    setSaved(!previous);
     setSaving(true);
     try {
-      if (saved) await api.delete(`/wishlist/${event._id}`);
+      if (previous) await api.delete(`/wishlist/${event._id}`);
       else await api.post(`/wishlist/${event._id}`);
-      setSaved(!saved);
-      if (saved && onWishlistRemoved) onWishlistRemoved(event._id);
+      if (previous && onWishlistRemoved) onWishlistRemoved(event._id);
+    } catch (error) {
+      setSaved(previous);
+      window.alert(error.message);
     } finally {
       setSaving(false);
     }
