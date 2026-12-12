@@ -16,8 +16,14 @@ export const razorpayWebhook = asyncHandler(async (req, res) => {
     throw new AppError('Invalid webhook signature', 400);
   }
 
-  const payload = JSON.parse(req.body.toString('utf8'));
+  let payload;
+  try {
+    payload = JSON.parse(req.body.toString('utf8'));
+  } catch {
+    throw new AppError('Invalid webhook payload', 400);
+  }
   const eventId = payload.event;
+  if (!payload.id || !eventId) throw new AppError('Webhook id and event are required', 400);
   const entity = payload.payload?.payment?.entity;
   if (!entity?.order_id) return res.json({ received: true });
 
@@ -25,10 +31,25 @@ export const razorpayWebhook = asyncHandler(async (req, res) => {
   if (!payment) return res.json({ received: true });
   if (payment.webhookEventId === payload.id) return res.json({ received: true });
 
+  const supportedEvents = new Map([
+    ['payment.authorized', 'authorized'],
+    ['payment.captured', 'captured'],
+    ['payment.failed', 'failed'],
+    ['payment.cancelled', 'failed'],
+  ]);
+  const paymentStatus = supportedEvents.get(eventId);
+  if (!paymentStatus) return res.json({ received: true });
+
+  // Razorpay can retry delivery and events can arrive out of order. Never let a
+  // later non-terminal event move an already terminal payment backwards.
+  if (['captured', 'failed', 'refunded'].includes(payment.status)) {
+    return res.json({ received: true });
+  }
+
   payment.webhookEventId = payload.id;
   payment.rawWebhook = payload;
   payment.paymentId = entity.id;
-  payment.status = eventId === 'payment.captured' ? 'captured' : 'failed';
+  payment.status = paymentStatus;
   await payment.save();
 
   const booking = await Booking.findById(payment.booking);
@@ -38,7 +59,7 @@ export const razorpayWebhook = asyncHandler(async (req, res) => {
     booking.qrCode = await createQrCode(booking);
     await booking.save();
     await Reservation.updateOne({ booking: booking._id }, { status: 'consumed' });
-  } else if (booking && eventId === 'payment.failed') {
+  } else if (booking && ['payment.failed', 'payment.cancelled'].includes(eventId)) {
     booking.status = 'failed';
     await booking.save();
     await createNotification({
@@ -61,7 +82,7 @@ export const razorpayWebhook = asyncHandler(async (req, res) => {
     await writeAuditLog({
       actor: booking.attendee,
       actorRole: 'attendee',
-      action: eventId === 'payment.captured' ? 'payment.captured' : 'payment.failed',
+      action: 'payment.failed',
       targetResource: 'payment',
       resourceId: payment.id,
       metadata: { bookingId: booking.id, webhookEventId: payload.id },

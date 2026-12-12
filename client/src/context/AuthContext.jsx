@@ -1,33 +1,89 @@
-import { createContext, useContext, useEffect, useMemo, useState } from 'react';
+
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
+
 import api, { setAccessToken } from '../api';
 
 const AuthContext = createContext(null);
+
+// Prevent duplicate refresh requests in React StrictMode.
+let restoreSessionPromise = null;
+
+function restoreSession() {
+  if (!restoreSessionPromise) {
+    restoreSessionPromise = (async () => {
+      await api.get('/auth/csrf-token');
+
+      const { data } = await api.post('/auth/refresh');
+
+      setAccessToken(data.token);
+
+      return data.user;
+    })().finally(() => {
+      restoreSessionPromise = null;
+    });
+  }
+
+  return restoreSessionPromise;
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const restoreSession = async () => {
+    let active = true;
+
+    const initializeAuth = async () => {
       try {
-        await api.get('/auth/csrf-token');
-        const { data } = await api.post('/auth/refresh');
-        setAccessToken(data.token);
-        setUser(data.user);
-      } catch {
+        const restoredUser = await restoreSession();
+
+        if (active) {
+          setUser(restoredUser);
+        }
+      } catch (error) {
         setAccessToken();
-        setUser(null);
+
+        if (active) {
+          setUser(null);
+        }
+
+        console.error(
+          'Session restoration failed:',
+          error.response?.data || error.message
+        );
       } finally {
-        setLoading(false);
+        if (active) {
+          setLoading(false);
+        }
       }
     };
-    restoreSession();
+
+    initializeAuth();
+
     const expireSession = () => {
       setAccessToken();
       setUser(null);
     };
-    globalThis.addEventListener?.('eventora:session-expired', expireSession);
-    return () => globalThis.removeEventListener?.('eventora:session-expired', expireSession);
+
+    window.addEventListener(
+      'eventora:session-expired',
+      expireSession
+    );
+
+    return () => {
+      active = false;
+
+      window.removeEventListener(
+        'eventora:session-expired',
+        expireSession
+      );
+    };
   }, []);
 
   const authenticate = (data) => {
@@ -38,15 +94,29 @@ export function AuthProvider({ children }) {
   const logout = async () => {
     try {
       await api.post('/auth/logout');
-    } catch {
-      // Clear local credentials even when the server session is already unavailable.
+    } catch (error) {
+      console.error('Logout error:', error.message);
+    } finally {
+      setAccessToken();
+      setUser(null);
     }
-    setAccessToken();
-    setUser(null);
   };
 
-  const value = useMemo(() => ({ user, loading, authenticate, logout }), [user, loading]);
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  const value = useMemo(
+    () => ({
+      user,
+      loading,
+      authenticate,
+      logout,
+    }),
+    [user, loading]
+  );
+
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

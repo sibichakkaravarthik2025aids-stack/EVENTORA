@@ -14,8 +14,13 @@ function getTransport() {
   });
 }
 
+function validRecipient(to) {
+  return typeof to === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to);
+}
+
 export async function sendEmail({ to, template, data, dedupeKey }) {
   if (!dedupeKey) throw new Error('Email dedupeKey is required');
+  if (!validRecipient(to)) throw new Error('A valid email recipient is required');
   const rendered = renderEmailTemplate(template, data);
   let delivery;
   try {

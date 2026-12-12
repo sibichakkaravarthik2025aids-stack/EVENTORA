@@ -1,6 +1,7 @@
 import dotenv from 'dotenv';
 
-dotenv.config({ path: new URL('../../.env', import.meta.url) });
+// Load the workspace-level .env beside the root package.json/.env.example.
+dotenv.config({ path: new URL('../../../.env', import.meta.url) });
 
 const required = ['MONGODB_URI', 'JWT_SECRET', 'JWT_REFRESH_SECRET'];
 

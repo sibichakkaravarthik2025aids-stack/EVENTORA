@@ -77,6 +77,31 @@ describe('EVENTORA database workflows', () => {
     expect(refresh.status).toBe(401);
   });
 
+  test('registers a user with a hashed password and rejects duplicate email', async () => {
+    const first = await register(app, {
+      name: 'Registration User',
+      email: 'registration@example.com',
+      password: 'StrongPass1',
+    });
+    expect(first.user).not.toHaveProperty('password');
+    expect(first.token).toEqual(expect.any(String));
+    expect(first.verificationEmailSent).toBe(false);
+
+    const stored = await User.findOne({ email: 'registration@example.com' }).select('+password');
+    expect(stored.password).not.toBe('StrongPass1');
+    await expect(stored.comparePassword('StrongPass1')).resolves.toBe(true);
+    expect(stored.emailVerificationTokenHash).toEqual(expect.any(String));
+    expect(await EmailDelivery.countDocuments({ to: stored.email })).toBeGreaterThan(0);
+
+    const duplicate = await csrfRequest(app, 'post', '/api/auth/register', { body: {
+      name: 'Duplicate User',
+      email: 'registration@example.com',
+      password: 'StrongPass1',
+    } });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.message).toBe('An account with that email already exists');
+  });
+
   test('registration, organizer approval, wishlist, and notifications work together', async () => {
     const organizerRegistration = await register(app, {
       name: 'Organizer One',
@@ -462,6 +487,69 @@ describe('EVENTORA database workflows', () => {
       .send(payload);
     expect(replay.status).toBe(200);
     expect(await Payment.countDocuments({ webhookEventId: 'evt_test_1' })).toBe(1);
+  });
+
+  test('handles failed and cancelled webhooks while rejecting invalid payloads', async () => {
+    process.env.RAZORPAY_WEBHOOK_SECRET = 'integration-webhook-secret';
+    const attendee = await createUser({ email: 'webhook-attendee@example.test', emailVerifiedAt: new Date() });
+    const organizer = await createUser({ role: 'organizer', email: 'webhook-organizer@example.test' });
+    const event = await createEvent({ organizer: organizer.id, ticketTiers: [{ name: 'Paid', price: 100, capacity: 10 }] });
+
+    async function createPending(orderId) {
+      const booking = await Booking.create({
+        bookingCode: `EVT-${orderId}`,
+        attendee: attendee.id,
+        event: event.id,
+        ticketTier: { tierId: event.ticketTiers[0].id, name: 'Paid', unitPrice: 100 },
+        quantity: 1,
+        amount: 100,
+        status: 'payment_pending',
+        idempotencyKey: `idem-${orderId}`,
+        expiresAt: new Date(Date.now() + 10 * 60 * 1000),
+        payment: { orderId },
+      });
+      await Payment.create({ booking: booking.id, orderId, amount: 100, status: 'created' });
+      return booking;
+    }
+
+    async function postWebhook(id, eventName, orderId, paymentId = `pay-${orderId}`) {
+      const payload = JSON.stringify({
+        id,
+        event: eventName,
+        payload: { payment: { entity: { id: paymentId, order_id: orderId } } },
+      });
+      const signature = crypto.createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET).update(payload).digest('hex');
+      return request(app)
+        .post('/api/payments/razorpay/webhook')
+        .set('Content-Type', 'application/json')
+        .set('X-Razorpay-Signature', signature)
+        .send(payload);
+    }
+
+    const failedBooking = await createPending('order_failed');
+    expect((await postWebhook('evt_failed', 'payment.failed', 'order_failed')).status).toBe(200);
+    expect((await Booking.findById(failedBooking.id)).status).toBe('failed');
+    expect((await Payment.findOne({ orderId: 'order_failed' })).status).toBe('failed');
+
+    const cancelledBooking = await createPending('order_cancelled');
+    expect((await postWebhook('evt_cancelled', 'payment.cancelled', 'order_cancelled')).status).toBe(200);
+    expect((await Booking.findById(cancelledBooking.id)).status).toBe('failed');
+    expect((await Payment.findOne({ orderId: 'order_cancelled' })).status).toBe('failed');
+
+    const unknownBooking = await createPending('order_unknown');
+    expect((await postWebhook('evt_unknown', 'payment.refunded', 'order_unknown')).status).toBe(200);
+    expect((await Payment.findOne({ orderId: 'order_unknown' })).status).toBe('created');
+    expect((await Booking.findById(unknownBooking.id)).status).toBe('payment_pending');
+
+    const malformed = '{"event":';
+    const malformedSignature = crypto.createHmac('sha256', process.env.RAZORPAY_WEBHOOK_SECRET).update(malformed).digest('hex');
+    const malformedResponse = await request(app)
+      .post('/api/payments/razorpay/webhook')
+      .set('Content-Type', 'application/json')
+      .set('X-Razorpay-Signature', malformedSignature)
+      .send(malformed);
+    expect(malformedResponse.status).toBe(400);
+    expect(malformedResponse.body.error.message).toBe('Invalid webhook payload');
   });
 
   test('ticket expiration and duplicate check-in are atomic', async () => {

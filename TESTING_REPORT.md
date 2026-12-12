@@ -17,13 +17,20 @@ npm audit --omit=dev
 
 ## Actual results
 
-- Backend unit/contract/security/environment tests: **41 passed**.
-- Database integration tests: **11 passed**.
+- Backend unit/contract/security/environment tests: **44 passed**.
+- Database integration tests: **13 passed**.
 - Replica-set transaction test: **1 passed**.
-- Frontend component tests: **1 passed**.
+- Frontend component tests: **15 passed** across 7 test files.
 - Playwright E2E tests: **4 passed**.
 - Frontend production build: **passed**.
 - Production dependency audit: **0 vulnerabilities**.
+- ESLint/TypeScript: **not configured**; this JavaScript project has no lint or type-check script, and no new static-check dependency was added.
+
+Latest local run: backend unit/security/template/setup tests **44 passed**, database integration tests **13 passed**, replica transaction test **1 passed**, frontend tests **15 passed**, Playwright E2E tests **4 passed**, and the frontend production build **passed**.
+
+## Registration debugging evidence
+
+With no local `.env` present, `npm start` exits before opening port 5000 with `Missing required environment variables: MONGODB_URI, JWT_SECRET, JWT_REFRESH_SECRET`. The frontend previously converted this network failure to `Something went wrong`. The Axios client now reports that the EVENTORA server cannot be reached, while preserving safe backend validation and duplicate-email messages. The integration suite independently verifies the actual registration route with CSRF, MongoDB, hashing, verification-token storage, duplicate handling, and session response.
 
 ## Database test modes
 
@@ -71,7 +78,7 @@ $env:SMTP_TEST_TO='safe-recipient@example.test'
 npm run test:external
 ```
 
-These tests are not claimed passed because no authorized credentials are available. They create one test-mode Razorpay order, upload/delete one Cloudinary test image, and send one email only to `SMTP_TEST_TO`.
+The external suite is not claimed passed because no authorized credentials are available. When enabled, it creates one test-mode Razorpay order, uploads/deletes one Cloudinary test image, and sends one email only to `SMTP_TEST_TO`. Adapter-level SMTP and Cloudinary behavior is covered by mocked local tests.
 
 ## Browser tests
 

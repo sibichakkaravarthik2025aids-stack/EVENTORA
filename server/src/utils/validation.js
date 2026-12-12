@@ -127,6 +127,11 @@ export const checkInSchema = z.object({
   bookingCode: z.string().trim().regex(/^EVT-[A-Z0-9]{10}$/),
 });
 
+export const organizerMessageSchema = z.object({
+  bookingId: z.string().min(1),
+  message: z.string().trim().min(1).max(1000),
+});
+
 export const userStatusSchema = z.object({
   isActive: z.boolean(),
 });

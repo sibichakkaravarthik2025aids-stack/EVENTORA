@@ -7,7 +7,10 @@ export default function Tickets() {
   const [error, setError] = useState('');
   const [cancelling, setCancelling] = useState('');
   useEffect(() => {
-    api.get('/bookings/mine').then(({ data }) => setBookings(data.bookings)).catch((err) => setError(err.message));
+    const load = () => api.get('/bookings/mine').then(({ data }) => setBookings(data.bookings)).catch((err) => setError(err.message));
+    load();
+    const refreshTimer = setInterval(load, 5000);
+    return () => clearInterval(refreshTimer);
   }, []);
 
   const cancel = async (booking) => {
@@ -38,7 +41,7 @@ export default function Tickets() {
   return (
     <section className="section page-section">
       <span className="eyebrow dark">YOUR EXPERIENCES</span>
-      <h1>My tickets</h1>
+      <h1>My bookings</h1>
       {error && <p className="form-error">{error}</p>}
       {bookings.length ? <div className="ticket-list">{bookings.map((booking) => (
         <article className="ticket-card" key={booking._id}>

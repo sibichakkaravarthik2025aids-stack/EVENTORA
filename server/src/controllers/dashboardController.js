@@ -8,6 +8,7 @@ import { writeAuditLog } from '../services/audit.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { verifyTicketPayload } from '../services/tickets.js';
+import { createNotification } from '../services/notifications.js';
 import { paginationFromQuery } from '../utils/validation.js';
 
 export const organizerDashboard = asyncHandler(async (req, res) => {
@@ -223,6 +224,24 @@ export const organizerAttendees = asyncHandler(async (req, res) => {
     Booking.countDocuments(filter),
   ]);
   res.json({ bookings, pagination: { page, limit, total, pages: Math.ceil(total / limit) } });
+});
+
+export const sendOrganizerMessage = asyncHandler(async (req, res) => {
+  const booking = await Booking.findById(req.body.bookingId)
+    .populate('event', 'title organizer')
+    .populate('attendee', 'name email');
+  if (!booking) throw new AppError('Booking not found', 404);
+  if (req.user.role !== 'admin' && booking.event.organizer.toString() !== req.user.id) {
+    throw new AppError('You cannot message this attendee', 403);
+  }
+  const notification = await createNotification({
+    recipient: booking.attendee._id,
+    type: 'organizer_message',
+    title: `Message from ${req.user.name}`,
+    message: req.body.message,
+    link: '/bookings',
+  });
+  res.status(201).json({ notification });
 });
 
 export const exportAttendeesCsv = asyncHandler(async (req, res) => {

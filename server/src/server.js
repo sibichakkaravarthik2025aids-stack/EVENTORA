@@ -4,6 +4,9 @@ import { createApp } from './app.js';
 import { releaseExpiredReservations } from './jobs/releaseReservations.js';
 import * as Sentry from '@sentry/node';
 import mongoose from 'mongoose';
+import dns from "dns";
+
+dns.setServers(["8.8.8.8", "8.8.4.4"]);
 
 if (process.env.SENTRY_DSN) {
   Sentry.init({

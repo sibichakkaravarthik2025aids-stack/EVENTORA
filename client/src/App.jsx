@@ -29,6 +29,7 @@ export default function App() {
         <Route path="forgot-password" element={<PasswordRecovery />} />
         <Route path="verify-email" element={<VerifyEmail />} />
         <Route path="tickets" element={<ProtectedRoute><Tickets /></ProtectedRoute>} />
+        <Route path="bookings" element={<ProtectedRoute><Tickets /></ProtectedRoute>} />
         <Route path="wishlist" element={<ProtectedRoute><Wishlist /></ProtectedRoute>} />
         <Route path="notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
         <Route path="booking-success" element={<ProtectedRoute><BookingSuccess /></ProtectedRoute>} />

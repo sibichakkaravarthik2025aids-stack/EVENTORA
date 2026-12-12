@@ -20,7 +20,7 @@ export function AuthPage({ mode }) {
       const payload = register ? form : { email: form.email, password: form.password };
       const { data } = await api.post(`/auth/${register ? 'register' : 'login'}`, payload);
       authenticate(data);
-      navigate(location.state?.from?.pathname || (data.user.role === 'organizer' ? '/organizer' : data.user.role === 'admin' ? '/admin' : '/tickets'), { replace: true });
+      navigate(location.state?.from?.pathname || (data.user.role === 'organizer' ? '/organizer' : data.user.role === 'admin' ? '/admin' : '/bookings'), { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {

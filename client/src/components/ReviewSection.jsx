@@ -22,7 +22,9 @@ export default function ReviewSection({ eventId }) {
     })
     .catch((err) => setError(err.message));
 
-  useEffect(load, [eventId, page, sort]);
+  useEffect(() => {
+    load();
+  }, [eventId, page, sort]);
 
   const submit = async (event) => {
     event.preventDefault();

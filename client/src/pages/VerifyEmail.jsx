@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import api from '../api';
 
 export default function VerifyEmail() {
   const [params] = useSearchParams();
+  const location = useLocation();
   const token = params.get('token') || '';
   const [status, setStatus] = useState(token ? 'verifying' : 'missing');
-  const [message, setMessage] = useState('');
-  const [email, setEmail] = useState('');
+  const [message, setMessage] = useState(location.state?.message || '');
+  const [email, setEmail] = useState(location.state?.email || '');
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {

@@ -44,6 +44,12 @@ To create the first administrator, set `ADMIN_EMAIL` and `ADMIN_PASSWORD` in `se
 npm run seed:admin -w server
 ```
 
+To add the demo catalog with 15 future events in every category, run:
+
+```bash
+npm run seed:events -w server
+```
+
 The API runs at `http://localhost:5000`.
 
 ## Environment variables

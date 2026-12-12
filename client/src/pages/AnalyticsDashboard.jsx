@@ -51,7 +51,7 @@ export default function AnalyticsDashboard() {
       <div className="dashboard-heading"><div><span className="eyebrow dark">REAL-TIME INSIGHTS</span><h1>{user?.role === 'admin' ? 'Platform analytics' : 'Organizer analytics'}</h1></div></div>
       <div className="filters analytics-filters"><label>From<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>To<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label><button className="button button-primary" onClick={load}>Apply filters</button></div>
       <div className="stat-grid">
-        {Object.entries(totals).slice(0, 8).map(([label, value]) => <div key={label}><p>{label.replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase())}</p><strong>{typeof value === 'number' && label.toLowerCase().includes('revenue') ? `₹${value.toLocaleString('en-IN')}` : value.toLocaleString?.() || value}</strong></div>)}
+        {Object.entries(totals).slice(0, 8).map(([label, value]) => <div key={label}><p>{label.replace(/([A-Z])/g, ' $1').replace(/^./, (letter) => letter.toUpperCase())}</p><strong>{typeof value === 'number' && label.toLowerCase().includes('revenue') ? `₹${value.toLocaleString('en-IN')}` : value == null ? '0' : value.toLocaleString?.() || value}</strong></div>)}
       </div>
       <div className="analytics-grid">
         {charts.monthlyRevenue && <ChartPanel title="Monthly revenue"><ResponsiveContainer width="100%" height={280}><LineChart data={charts.monthlyRevenue}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="_id" /><YAxis /><Tooltip /><Line type="monotone" dataKey="value" stroke="#7548e9" /></LineChart></ResponsiveContainer></ChartPanel>}

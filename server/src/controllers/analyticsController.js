@@ -144,7 +144,15 @@ export const organizerAnalytics = asyncHandler(async (req, res) => {
   const totals = summary[0] || { ticketsSold: 0, confirmedBookings: 0, attendance: 0, revenue: 0 };
   const capacity = events.reduce((sum, event) => sum + event.ticketTiers.reduce((tierSum, tier) => tierSum + tier.capacity, 0), 0);
   res.json({
-    totals: { events: events.length, capacity, remainingTickets: Math.max(capacity - totals.ticketsSold, 0), ...totals },
+    totals: {
+      events: events.length,
+      capacity,
+      remainingTickets: Math.max(capacity - totals.ticketsSold, 0),
+      ticketsSold: totals.ticketsSold,
+      confirmedBookings: totals.confirmedBookings,
+      attendance: totals.attendance,
+      revenue: totals.revenue,
+    },
     charts: { eventRevenue, ticketCategories, dailyBookings },
   });
 });

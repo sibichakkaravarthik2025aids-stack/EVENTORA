@@ -3,6 +3,27 @@ import axios from 'axios';
 let accessToken;
 let refreshPromise;
 
+export function getApiErrorMessage(error) {
+  const response = error?.response;
+  const payload = response?.data?.error;
+  const status = response?.status;
+
+  if (payload?.message && status && status < 500) {
+    if (payload.details && typeof payload.details === 'object') {
+      const details = Object.entries(payload.details)
+        .flatMap(([field, issues]) => (Array.isArray(issues) ? issues : [issues])
+          .filter(Boolean)
+          .map((issue) => `${field}: ${issue}`));
+      if (details.length) return `${payload.message}: ${details.join(', ')}`;
+    }
+    return payload.message;
+  }
+  if (!response) return 'Unable to reach the EVENTORA server. Check that the API is running and try again.';
+  if (status === 503) return 'EVENTORA is temporarily unavailable because the database is offline. Please try again after MongoDB reconnects.';
+  if (status >= 500) return 'The EVENTORA server could not complete this request. Please try again later.';
+  return 'The request could not be completed. Please try again.';
+}
+
 export function setAccessToken(token) {
   accessToken = token || undefined;
 }
@@ -29,6 +50,7 @@ async function refreshAccessToken() {
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
   withCredentials: true,
+  timeout: 12000,
   headers: { 'Content-Type': 'application/json' },
 });
 
@@ -59,7 +81,7 @@ api.interceptors.response.use(
         setAccessToken();
       }
     }
-    const message = error.response?.data?.error?.message || 'Something went wrong';
+    const message = getApiErrorMessage(error);
     return Promise.reject(new Error(message));
   },
 );

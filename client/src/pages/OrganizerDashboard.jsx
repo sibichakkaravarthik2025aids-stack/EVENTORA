@@ -18,7 +18,11 @@ export default function OrganizerDashboard() {
   const [checkInMessage, setCheckInMessage] = useState('');
 
   const load = () => api.get('/dashboard/organizer').then(({ data }) => setData(data)).catch((err) => setError(err.message));
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+    const refreshTimer = setInterval(load, 5000);
+    return () => clearInterval(refreshTimer);
+  }, []);
 
   const createEvent = async (event) => {
     event.preventDefault();

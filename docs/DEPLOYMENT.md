@@ -28,6 +28,7 @@ npm run seed:admin -w server
 
 ## External service status
 
-- Razorpay: fully integrated when test/live credentials and webhook secret are configured.
-- SMTP: optional; when absent, registration and recovery remain usable but email delivery reports `SMTP is not configured`.
-- Cloudinary: not configured in this build; event images currently accept validated image URLs. Add signed server-side upload credentials before enabling direct organizer uploads.
+- Razorpay: server-side order creation, payment-signature verification, webhook verification/replay protection, and refunds are implemented. Real provider verification remains pending until test credentials and a webhook endpoint are supplied.
+- SMTP: optional; when absent, registration and recovery remain usable but delivery is recorded as failed with `SMTP is not configured`. Configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, and optional `SMTP_FROM` for real delivery.
+- Cloudinary: server-side uploads and deletion are implemented for event images, organizer logos, and profile images. Configure `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`; uploads accept JPEG, PNG, and WebP files up to 5 MB. URL-based event cover images remain supported by event validation.
+- Local verification: Cloudinary and SMTP adapters have mocked tests; no live provider credentials were used in this workspace.

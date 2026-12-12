@@ -19,6 +19,8 @@
 
 ## Production verification
 
+Production verification remains intentionally unchecked because deployment is out of scope. Local security verification completed: CORS/origin validation, CSRF enforcement, JWT/refresh rotation and reuse rejection, role restrictions, request sanitization, upload MIME/signature/size checks, payment/webhook signature checks, duplicate check-in protection, generic errors/correlation IDs, and dependency audit were exercised by the automated suites.
+
 - [ ] Confirm `NODE_ENV=production`.
 - [ ] Confirm every JWT secret is unique and at least 32 characters.
 - [ ] Confirm frontend origins use HTTPS and contain no credentials or paths.

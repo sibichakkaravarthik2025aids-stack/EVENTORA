@@ -8,9 +8,9 @@ export default function BookingSuccess() {
       <CheckCircle />
       <span className="eyebrow dark">BOOKING CONFIRMED</span>
       <h1>You're on the guest list!</h1>
-      <p>Your ticket is ready. Your QR code is available in My Tickets.</p>
+      <p>Your ticket is ready. Your QR code is available in Bookings.</p>
       {booking && <div className="booking-code">Booking code <strong>{booking.bookingCode}</strong></div>}
-      <Link className="button button-primary" to="/tickets">View my tickets</Link>
+      <Link className="button button-primary" to="/bookings">View bookings</Link>
     </section>
   );
 }

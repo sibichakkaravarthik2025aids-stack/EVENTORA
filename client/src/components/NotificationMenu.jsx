@@ -8,17 +8,24 @@ export default function NotificationMenu() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [open, setOpen] = useState(false);
 
-  const load = () => api.get('/notifications', { params: { limit: 8 } })
-    .then(({ data }) => {
-      setNotifications(data.notifications);
-      setUnreadCount(data.unreadCount);
-    })
-    .catch(() => {});
+  const load = () =>
+    api.get('/notifications', { params: { limit: 8 } })
+      .then(({ data }) => {
+        setNotifications(data.notifications);
+        setUnreadCount(data.unreadCount);
+      })
+      .catch(() => {});
 
-  useEffect(load, []);
+  // Fixed: useEffect callback should not return a Promise.
+  useEffect(() => {
+    load();
+    const refreshTimer = setInterval(load, 5000);
+    return () => clearInterval(refreshTimer);
+  }, []);
 
   const markRead = async (notification) => {
     if (notification.readAt) return;
+
     await api.patch(`/notifications/${notification._id}/read`);
     load();
   };
@@ -30,21 +37,60 @@ export default function NotificationMenu() {
 
   return (
     <div className="notification-menu">
-      <button className="icon-button notification-button" onClick={() => setOpen(!open)} aria-label="Notifications">
-        <Bell />
-        {unreadCount > 0 && <span>{unreadCount > 99 ? '99+' : unreadCount}</span>}
+      <button
+        className="icon-button notification-trigger"
+        onClick={() => setOpen(!open)}
+        aria-label="Notifications"
+      >
+        <Bell size={20} />
+        {unreadCount > 0 && (
+          <span className="notification-badge">
+            {unreadCount}
+          </span>
+        )}
       </button>
-      {open && <div className="notification-dropdown">
-        <div className="notification-heading"><strong>Notifications</strong><button onClick={markAll}><CheckCheck /> Mark all read</button></div>
-        {notifications.length ? notifications.map((notification) => (
-          <Link key={notification._id} to={notification.link || '/notifications'} onClick={() => { markRead(notification); setOpen(false); }} className={notification.readAt ? '' : 'unread'}>
-            <strong>{notification.title}</strong>
-            <p>{notification.message}</p>
-            <small>{new Date(notification.createdAt).toLocaleString()}</small>
+
+      {open && (
+        <div className="notification-dropdown">
+          <div className="notification-header">
+            <strong>Notifications</strong>
+
+            {unreadCount > 0 && (
+              <button onClick={markAll}>
+                <CheckCheck size={16} />
+                Mark all read
+              </button>
+            )}
+          </div>
+
+          {notifications.length === 0 ? (
+            <p className="empty-state">No notifications yet.</p>
+          ) : (
+            <div className="notification-list">
+              {notifications.map((notification) => (
+                <button
+                  key={notification._id}
+                  className={`notification-item ${
+                    notification.readAt ? 'read' : 'unread'
+                  }`}
+                  onClick={() => markRead(notification)}
+                >
+                  <strong>{notification.title}</strong>
+                  <span>{notification.message}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <Link
+            to="/notifications"
+            className="notification-footer"
+            onClick={() => setOpen(false)}
+          >
+            View all notifications
           </Link>
-        )) : <p className="empty-state">No notifications yet.</p>}
-        <Link className="notification-all" to="/notifications" onClick={() => setOpen(false)}>View notification center</Link>
-      </div>}
+        </div>
+      )}
     </div>
   );
 }

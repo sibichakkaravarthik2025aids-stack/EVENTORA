@@ -10,8 +10,8 @@ export default function Notifications() {
   const [page, setPage] = useState(1);
   const [pages, setPages] = useState(1);
 
-  const load = () => {
-    setLoading(true);
+  const load = ({ showLoading = false } = {}) => {
+    if (showLoading) setLoading(true);
     api.get('/notifications', { params: { page, limit: 20 } })
       .then(({ data }) => {
         setNotifications(data.notifications);
@@ -21,7 +21,11 @@ export default function Notifications() {
       .finally(() => setLoading(false));
   };
 
-  useEffect(load, [page]);
+  useEffect(() => {
+    load({ showLoading: true });
+    const refreshTimer = setInterval(() => load(), 5000);
+    return () => clearInterval(refreshTimer);
+  }, [page]);
 
   const markRead = async (notification) => {
     await api.patch(`/notifications/${notification._id}/read`);
