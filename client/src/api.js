@@ -1,7 +1,12 @@
 import axios from 'axios';
 
 let accessToken;
+let csrfToken;
 let refreshPromise;
+
+export function setCsrfToken(token) {
+  csrfToken = token || undefined;
+}
 
 export function getApiErrorMessage(error) {
   const response = error?.response;
@@ -55,14 +60,19 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  if (accessToken) config.headers.Authorization = `Bearer ${accessToken}`;
-  const csrfToken = document.cookie
-    .split('; ')
-    .find((entry) => entry.startsWith('eventora_csrf='))
-    ?.split('=')[1];
-  if (csrfToken && ['post', 'put', 'patch', 'delete'].includes(config.method?.toLowerCase())) {
-    config.headers['X-CSRF-Token'] = decodeURIComponent(csrfToken);
+  if (accessToken) {
+    config.headers.Authorization = `Bearer ${accessToken}`;
   }
+
+  if (
+    csrfToken &&
+    ['post', 'put', 'patch', 'delete'].includes(
+      config.method?.toLowerCase()
+    )
+  ) {
+    config.headers['X-CSRF-Token'] = csrfToken;
+  }
+
   return config;
 });
 

@@ -7,7 +7,10 @@ import {
   useState,
 } from 'react';
 
-import api, { setAccessToken } from '../api';
+import api, {
+  setAccessToken,
+  setCsrfToken,
+} from '../api';
 
 const AuthContext = createContext(null);
 
@@ -17,7 +20,9 @@ let restoreSessionPromise = null;
 function restoreSession() {
   if (!restoreSessionPromise) {
     restoreSessionPromise = (async () => {
-      await api.get('/auth/csrf-token');
+      const { data: csrfData } = await api.get('/auth/csrf-token');
+
+      setCsrfToken(csrfData.csrfToken);
 
       const { data } = await api.post('/auth/refresh');
 
